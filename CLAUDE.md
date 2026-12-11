@@ -13,6 +13,7 @@ On-premise AI document assistant. One Main Server (`server/`), N generic workers
 - Use Conventional Commits: `feat(server): …`, `fix(worker): …`, `docs: …`, `ci: …`, `test: …`, `chore: …`.
 - End each milestone with: a `CHANGELOG.md` entry, a version bump, and an annotated tag `vX.Y.0`.
 - Never commit `.env` files, tokens or uploaded documents.
+- No AI attribution anywhere: no `Co-Authored-By` trailers, and no "Generated with" lines in commits or PRs. The repo owner is the sole author.
 
 ## Architecture rules
 - Postgres is the only stateful service. The task queue is the `tasks` table, claimed with `FOR UPDATE SKIP LOCKED` and protected by leases. Do not add Redis or a broker.

@@ -3,9 +3,11 @@ from datetime import datetime
 from enum import StrEnum
 from typing import Any
 
+from pgvector.sqlalchemy import Vector
 from sqlalchemy import (
     BigInteger,
     CheckConstraint,
+    Computed,
     DateTime,
     ForeignKey,
     Identity,
@@ -15,7 +17,7 @@ from sqlalchemy import (
     func,
     text,
 )
-from sqlalchemy.dialects.postgresql import ARRAY, JSONB
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB, TSVECTOR
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -193,10 +195,22 @@ class Page(Base):
     needs_ocr: Mapped[bool]  # text layer was empty: the text comes from an OCR task
 
 
+# Fixed by the column type. Every worker must use a model with this many dimensions
+# (nomic-embed-text); switching to another size needs a migration and re-embedding.
+EMBEDDING_DIM = 768
+
+
 class Chunk(Base):
     __tablename__ = "chunks"
     __table_args__ = (
         UniqueConstraint("document_id", "chunk_index", name="chunks_document_index_key"),
+        Index(
+            "ix_chunks_embedding_hnsw",
+            "embedding",
+            postgresql_using="hnsw",
+            postgresql_ops={"embedding": "vector_cosine_ops"},
+        ),
+        Index("ix_chunks_tsv", "tsv", postgresql_using="gin"),
     )
 
     id: Mapped[int] = mapped_column(BigInteger, Identity(always=True), primary_key=True)
@@ -205,3 +219,10 @@ class Chunk(Base):
     page_start: Mapped[int]
     page_end: Mapped[int]
     text: Mapped[str] = mapped_column(Text)
+    embedding: Mapped[list[float] | None] = mapped_column(Vector(EMBEDDING_DIM))
+    # Recorded per chunk: vectors from different models are not comparable.
+    embedding_model: Mapped[str | None] = mapped_column(Text)
+    # Keyword search. 'english' stems words (policy, policies); kept by Postgres itself.
+    tsv: Mapped[str] = mapped_column(
+        TSVECTOR, Computed("to_tsvector('english', text)", persisted=True)
+    )

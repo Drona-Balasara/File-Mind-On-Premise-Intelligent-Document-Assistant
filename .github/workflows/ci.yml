@@ -21,6 +21,23 @@ jobs:
     defaults:
       run:
         working-directory: ${{ matrix.project }}
+    services:
+      # Server tests run against real Postgres + pgvector; the worker ignores it.
+      postgres:
+        image: pgvector/pgvector:1.0.0-pg18
+        env:
+          POSTGRES_DB: filemind_test
+          POSTGRES_USER: filemind
+          POSTGRES_PASSWORD: filemind-ci-only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U filemind -d filemind_test"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    env:
+      FILEMIND_TEST_DATABASE_URL: postgresql+psycopg://filemind:filemind-ci-only@localhost:5432/filemind_test
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

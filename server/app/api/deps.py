@@ -2,11 +2,12 @@ from typing import Annotated
 
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from sqlalchemy import select
 
 from app.core.config import Settings, get_settings
-from app.core.security import decode_access_token
+from app.core.security import decode_access_token, hash_token
 from app.db import SessionDep
-from app.models import Role, User
+from app.models import Role, User, Worker, WorkerState
 
 SettingsDep = Annotated[Settings, Depends(get_settings)]
 _bearer = HTTPBearer(auto_error=False)
@@ -39,3 +40,24 @@ def require_admin(user: CurrentUser) -> User:
 
 
 AdminUser = Annotated[User, Depends(require_admin)]
+
+
+def get_current_worker(
+    session: SessionDep,
+    creds: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)],
+) -> Worker:
+    worker = (
+        session.scalar(select(Worker).where(Worker.token_hash == hash_token(creds.credentials)))
+        if creds
+        else None
+    )
+    if worker is None or worker.state == WorkerState.DISABLED:
+        raise HTTPException(
+            status.HTTP_401_UNAUTHORIZED,
+            "Invalid worker token",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    return worker
+
+
+CurrentWorker = Annotated[Worker, Depends(get_current_worker)]

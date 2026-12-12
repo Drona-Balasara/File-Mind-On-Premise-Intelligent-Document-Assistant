@@ -1,9 +1,10 @@
 import uuid
 from datetime import datetime
+from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.models import Role
+from app.models import Capability, Role, TaskStatus, WorkerState
 
 
 class LoginIn(BaseModel):
@@ -31,3 +32,73 @@ class UserOut(BaseModel):
     role: Role
     is_active: bool
     created_at: datetime
+
+
+class WorkerCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9._-]+$")
+
+
+class WorkerOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    name: str
+    capabilities: list[str]
+    state: WorkerState
+    last_heartbeat: datetime | None
+    metrics: dict[str, Any]
+    created_at: datetime
+
+
+class WorkerToken(BaseModel):
+    """The token is shown once. Only its hash is stored."""
+
+    worker: WorkerOut
+    token: str
+
+
+class WorkerStateIn(BaseModel):
+    state: WorkerState
+
+
+class TaskOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    type: Capability
+    status: TaskStatus
+    priority: int
+    payload: dict[str, Any]
+    result: dict[str, Any] | None
+    error: str | None
+    worker_id: uuid.UUID | None
+    lease_until: datetime | None
+    attempts: int
+    max_attempts: int
+    created_at: datetime
+    started_at: datetime | None
+    finished_at: datetime | None
+
+
+class ClaimIn(BaseModel):
+    capabilities: list[Capability] = Field(min_length=1)
+
+
+class HeartbeatIn(BaseModel):
+    capabilities: list[Capability] = Field(default_factory=list)
+    # CPU, RAM, VRAM, running jobs... free-form so workers on any OS can report what they have.
+    metrics: dict[str, Any] = Field(default_factory=dict)
+
+
+class HeartbeatOut(BaseModel):
+    state: WorkerState
+    lease_seconds: int
+
+
+class CompleteIn(BaseModel):
+    result: dict[str, Any] = Field(default_factory=dict)
+
+
+class FailIn(BaseModel):
+    error: str = Field(min_length=1, max_length=4000)
+    retryable: bool = True

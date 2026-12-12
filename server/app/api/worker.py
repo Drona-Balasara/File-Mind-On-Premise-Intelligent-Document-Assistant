@@ -1,0 +1,61 @@
+"""Endpoints workers call. Workers pull work; the server decides which task each one gets."""
+
+from datetime import timedelta
+from typing import Any
+
+from fastapi import APIRouter, HTTPException, Response, status
+from sqlalchemy.orm import Session
+
+from app import queue
+from app.api.deps import CurrentWorker, SettingsDep
+from app.db import SessionDep
+from app.models import Task, Worker
+from app.schemas import ClaimIn, CompleteIn, FailIn, HeartbeatIn, HeartbeatOut, TaskOut
+
+# Results such as an embedding batch can be large; anything bigger is refused unread.
+router = APIRouter(prefix="/api/worker", tags=["worker"], max_body_size=8 * 1024 * 1024)
+
+
+def _held(session: Session, worker: Worker, task_id: int) -> Task:
+    task = queue.leased_task(session, worker, task_id)
+    if task is None:
+        # The lease expired and the task was requeued, or it was never this worker's.
+        raise HTTPException(status.HTTP_409_CONFLICT, "Task is not leased to this worker")
+    return task
+
+
+@router.post("/heartbeat")
+def heartbeat(
+    body: HeartbeatIn, worker: CurrentWorker, session: SessionDep, settings: SettingsDep
+) -> HeartbeatOut:
+    if body.capabilities:
+        worker.capabilities = list(body.capabilities)
+    queue.heartbeat(session, worker, body.metrics, timedelta(seconds=settings.task_lease_seconds))
+    session.commit()
+    return HeartbeatOut(state=worker.state, lease_seconds=settings.task_lease_seconds)
+
+
+@router.post(
+    "/tasks/claim",
+    response_model=TaskOut,
+    responses={204: {"description": "No task for this worker right now"}},
+)
+def claim(body: ClaimIn, worker: CurrentWorker, session: SessionDep, settings: SettingsDep) -> Any:
+    lease = timedelta(seconds=settings.task_lease_seconds)
+    task = queue.claim_next(session, worker, body.capabilities, lease)
+    session.commit()
+    if task is None:
+        return Response(status_code=status.HTTP_204_NO_CONTENT)
+    return TaskOut.model_validate(task)
+
+
+@router.post("/tasks/{task_id}/complete", status_code=status.HTTP_204_NO_CONTENT)
+def complete(task_id: int, body: CompleteIn, worker: CurrentWorker, session: SessionDep) -> None:
+    queue.complete(_held(session, worker, task_id), body.result)
+    session.commit()
+
+
+@router.post("/tasks/{task_id}/fail", status_code=status.HTTP_204_NO_CONTENT)
+def fail(task_id: int, body: FailIn, worker: CurrentWorker, session: SessionDep) -> None:
+    queue.fail(_held(session, worker, task_id), body.error, retryable=body.retryable)
+    session.commit()

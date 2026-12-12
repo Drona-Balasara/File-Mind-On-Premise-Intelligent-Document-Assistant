@@ -2,7 +2,7 @@
 
 On-premise, AI-powered document assistant. Employees upload documents and ask questions in natural language. A Main Server splits the work into tasks, and Worker PCs on the local network run OCR, embeddings and a local LLM. No document leaves the LAN.
 
-> Status: **v0.6.0 — embeddings and hybrid search.** The server and workers run end to end through the API: upload a document, workers extract, OCR and embed it, then search it. There is no answer generation or web UI yet. See [what works today](#what-works-today), the [roadmap](#roadmap) and the [CHANGELOG](CHANGELOG.md).
+> Status: **v0.7.0 — question answering.** The server and workers run end to end through the API: upload a document, workers extract, OCR and embed it, then ask a question and get a cited answer streamed from a local LLM. There is no web UI yet. See [what works today](#what-works-today), the [roadmap](#roadmap) and the [CHANGELOG](CHANGELOG.md).
 
 ## Architecture
 
@@ -33,6 +33,7 @@ On-premise, AI-powered document assistant. Employees upload documents and ask qu
 | Extraction | Workers read PDF, DOCX, text, Markdown, CSV and images. | v0.4.0 |
 | Ingestion | Upload documents (deduplicated per user). Each scanned page is OCRed as its own task, so several PCs share one scan. Text is chunked with page ranges. | v0.5.0 |
 | Search | Workers embed chunks with Ollama (`nomic-embed-text`). `POST /api/search` combines meaning search (pgvector) and keyword search, and only searches your own documents. | v0.6.0 |
+| Questions | `POST /api/queries` answers a question from your documents with a local LLM (default `qwen3.5:4b`), citing sources as [1], [2]. The answer streams back as Server-Sent Events. `GET /api/queries` is your question history. | v0.7.0 |
 
 The API docs are at `http://127.0.0.1:8000/docs` while the server runs.
 
@@ -71,6 +72,8 @@ FILEMIND_TEST_DATABASE_URL=postgresql+psycopg://filemind:<password>@127.0.0.1:54
 # OCR needs Tesseract: the UB Mannheim installer on Windows, `brew install tesseract` on macOS.
 # EMBED needs Ollama (ollama.com) running, with the model pulled: `ollama pull nomic-embed-text`.
 # Every EMBED worker must serve the same embedding model.
+# GENERATE needs a chat model, chosen per PC: `ollama pull qwen3.5:4b` (or a bigger one on a
+# stronger GPU, set with FILEMIND_WORKER_GENERATION_MODEL).
 cd worker && uv sync
 cp .env.example .env                    # then set the server URL, token and capabilities
 uv run python -m filemind_worker        # Ctrl+C once: finish the task; twice: stop now
@@ -90,8 +93,8 @@ cd web && npm install && npm run dev
 | v0.4.0 | Worker agent: claim loop, heartbeat metrics, text extraction | ✅ Done |
 | v0.5.0 | Ingestion: uploads, OCR fan-out, chunking | ✅ Done |
 | v0.6.0 | Embeddings and hybrid retrieval (pgvector + full-text) | ✅ Done |
-| v0.7.0 | Question answering with citations and streamed answers | ⏭️ Next |
-| v0.8.0 | Hand-drawn design system and Employee UI | Planned |
+| v0.7.0 | Question answering with citations and streamed answers | ✅ Done |
+| v0.8.0 | Hand-drawn design system and Employee UI | ⏭️ Next |
 | v0.9.0 | Admin UI: live cluster map, workers, tasks, users, audit | Planned |
 | v0.10.0 | Distributed extras: map-reduce summaries, load-aware scheduling | Planned |
 | v1.0.0 | Hardening: TLS, rate limits, metrics, backups, end-to-end tests, docs | Planned |

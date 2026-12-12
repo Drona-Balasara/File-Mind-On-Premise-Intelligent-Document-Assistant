@@ -17,6 +17,8 @@ class PermanentError(Exception):
 class TaskContext:
     task_id: int
     fetch_file: Callable[[], bytes]  # downloads the task's source file from the server
+    # EMBED: the text of the task's chunks, as [{"id": ..., "text": ...}]
+    fetch_chunks: Callable[[], list[dict[str, Any]]] = list
 
 
 Handler = Callable[[dict[str, Any], TaskContext], dict[str, Any]]
@@ -31,4 +33,4 @@ def capability(name: str) -> Callable[[Handler], Handler]:
     return register
 
 
-from filemind_worker.capabilities import extract, ocr  # noqa: E402, F401 - registers them
+from filemind_worker.capabilities import embed, extract, ocr  # noqa: E402, F401 - registers them

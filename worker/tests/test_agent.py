@@ -21,11 +21,16 @@ class FakeServer:
         self.conflict_on_report = False
         self.complete_status = 204
         self.down_for = 0  # refuse this many connections first, like a server still booting
+        self.chunks: dict[int, list[dict]] = {}
+        self.ollama_models = ["nomic-embed-text:latest"]
+        self.embedded: list[list[str]] = []  # texts Ollama was asked to embed
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         if self.down_for:
             self.down_for -= 1
             raise httpx.ConnectError("connection refused", request=request)
+        if request.url.host == "ollama":
+            return self.ollama(request)
         if request.headers.get("Authorization") != f"Bearer {self.token}":
             return httpx.Response(401, json={"detail": "Invalid worker token"})
         path = request.url.path
@@ -37,6 +42,8 @@ class FakeServer:
             return (
                 httpx.Response(200, json=self.tasks.pop(0)) if self.tasks else httpx.Response(204)
             )
+        if path.endswith("/chunks"):
+            return httpx.Response(200, json={"chunks": self.chunks[int(path.split("/")[-2])]})
         if path.endswith("/file"):
             task_id = int(path.split("/")[-2])
             if task_id not in self.files:
@@ -51,12 +58,25 @@ class FakeServer:
         return httpx.Response(204)
 
 
+def ollama_route(server: FakeServer, request: httpx.Request) -> httpx.Response:
+    if request.url.path == "/api/tags":
+        return httpx.Response(200, json={"models": [{"name": n} for n in server.ollama_models]})
+    texts = json.loads(request.content)["input"]
+    server.embedded.append(texts)
+    return httpx.Response(200, json={"embeddings": [[float(len(t))] * 768 for t in texts]})
+
+
+FakeServer.ollama = ollama_route
+
+
 def task(task_id: int, type_: str = "EXTRACT", payload: dict | None = None) -> dict:
     return {"id": task_id, "type": type_, "attempts": 1, "payload": payload or {}}
 
 
 def make_agent(server: FakeServer, token: str = "fmw_good", caps: str = "EXTRACT") -> Agent:
-    settings = Settings(server_url="http://server", token=token, capabilities=caps)
+    settings = Settings(
+        server_url="http://server", token=token, capabilities=caps, ollama_url="http://ollama"
+    )
     return Agent(settings, transport=httpx.MockTransport(server))
 
 
@@ -124,8 +144,8 @@ def test_heartbeat_reports_capabilities_metrics_and_running_task():
 
 
 def test_unknown_capability_is_refused_at_start():
-    with pytest.raises(ValueError, match="no handler for capabilities: EMBED"):
-        make_agent(FakeServer(), caps="EXTRACT,EMBED")
+    with pytest.raises(ValueError, match="no handler for capabilities: GENERATE"):
+        make_agent(FakeServer(), caps="EXTRACT,GENERATE")
 
 
 def test_run_stops_when_asked():
@@ -198,3 +218,41 @@ def test_consecutive_tasks_on_one_file_download_it_once():
     agent.run_once()
     agent.run_once()  # task 21 has no file on the server: served from the cache
     assert [outcome for _, outcome, _ in server.reports] == ["complete", "complete"]
+
+
+def embed_task(task_id: int, **payload) -> dict:
+    base = {"model": "nomic-embed-text", "prefix": "search_document: "}
+    return task(task_id, "EMBED", {**base, **payload})
+
+
+def test_embed_document_chunks_with_prefix():
+    server = FakeServer([embed_task(30, chunk_ids=[5, 6])])
+    server.chunks[30] = [{"id": 5, "text": "alpha"}, {"id": 6, "text": "beta gamma"}]
+    make_agent(server, caps="EMBED").run_once()
+    assert server.embedded == [["search_document: alpha", "search_document: beta gamma"]]
+    [(_, outcome, body)] = server.reports
+    assert outcome == "complete"
+    assert body["result"]["model"] == "nomic-embed-text"
+    assert [len(v) for v in body["result"]["embeddings"]] == [768, 768]
+
+
+def test_embed_query_texts_without_fetching_chunks():
+    server = FakeServer([embed_task(31, prefix="search_query: ", texts=["leave policy?"])])
+    make_agent(server, caps="EMBED").run_once()
+    assert server.embedded == [["search_query: leave policy?"]]
+
+
+def test_embed_refuses_to_start_without_the_model():
+    server = FakeServer()
+    server.ollama_models = ["llama3.1:8b"]
+    with pytest.raises(ValueError, match="ollama pull nomic-embed-text"):
+        make_agent(server, caps="EMBED")
+
+
+def test_embed_refuses_to_start_when_ollama_is_down():
+    def down(request):
+        raise httpx.ConnectError("refused", request=request)
+
+    settings = Settings(server_url="http://s", token="t", capabilities="EMBED")
+    with pytest.raises(ValueError, match="Ollama is not reachable"):
+        Agent(settings, transport=httpx.MockTransport(down))

@@ -9,7 +9,7 @@ from typing import Any
 
 import httpx
 
-from filemind_worker import metrics
+from filemind_worker import metrics, ollama
 from filemind_worker.capabilities import HANDLERS, PermanentError, TaskContext, ocr
 from filemind_worker.config import Settings
 
@@ -31,6 +31,10 @@ class Agent:
         if "OCR" in settings.capability_list:  # fail at start, not on the first scanned page
             version = ocr.configure(settings.tesseract_cmd, settings.ocr_lang, settings.ocr_dpi)
             log.info("Tesseract %s, languages: %s", version, settings.ocr_lang)
+        if "EMBED" in settings.capability_list:
+            ollama.configure(settings.ollama_url, settings.ollama_timeout_seconds, transport)
+            ollama.check_model(settings.embedding_model)
+            log.info("Ollama at %s has %s", settings.ollama_url, settings.embedding_model)
         self.settings = settings
         self.capabilities = settings.capability_list
         # Last file downloaded, by sha256: the OCR tasks of one scan all need the same file.
@@ -93,7 +97,11 @@ class Agent:
         task_id = task["id"]
         log.info("Task %s (%s) started, attempt %s", task_id, task["type"], task["attempts"])
         sha256 = task["payload"].get("file_sha256")
-        ctx = TaskContext(task_id=task_id, fetch_file=lambda: self._fetch_file(task_id, sha256))
+        ctx = TaskContext(
+            task_id=task_id,
+            fetch_file=lambda: self._fetch_file(task_id, sha256),
+            fetch_chunks=lambda: self._fetch_chunks(task_id),
+        )
         self._current = task_id
         try:
             result = HANDLERS[task["type"]](task["payload"], ctx)
@@ -128,6 +136,11 @@ class Agent:
         if sha256:
             self._file_cache = (sha256, r.content)
         return r.content
+
+    def _fetch_chunks(self, task_id: int) -> list[dict[str, Any]]:
+        r = self._http.get(f"/api/worker/tasks/{task_id}/chunks")
+        r.raise_for_status()
+        return r.json()["chunks"]
 
     def _report(self, task_id: int, outcome: str, body: dict[str, Any]) -> None:
         r = self._post(self._http, f"/api/worker/tasks/{task_id}/{outcome}", body)

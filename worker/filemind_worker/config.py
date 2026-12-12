@@ -18,7 +18,11 @@ class Settings(BaseSettings):
     tesseract_cmd: str | None = None
     ocr_lang: str = "eng"  # Tesseract language codes, e.g. "eng+hin" (needs the language data)
     ocr_dpi: int = 300
-    poll_seconds: float = 2.0  # wait between claims when the queue is empty
+    # EMBED (and later GENERATE): the local Ollama server and the model it must have pulled.
+    ollama_url: str = "http://127.0.0.1:11434"
+    ollama_timeout_seconds: float = 300.0
+    embedding_model: str = "nomic-embed-text"
+    poll_seconds: float = 1.0  # wait between claims when the queue is empty
     heartbeat_seconds: float = 15.0  # must stay well under the server's task lease (60 s)
     timeout_seconds: float = 30.0
 

@@ -5,6 +5,7 @@ from fastapi import FastAPI
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
+from app.api import admin, auth
 from app.core.config import get_settings
 
 
@@ -17,6 +18,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 
 app = FastAPI(title="File Mind Main Server", version="0.1.0", lifespan=lifespan)
+app.include_router(auth.router)
+app.include_router(admin.router)
 
 
 @app.get("/api/health")

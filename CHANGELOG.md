@@ -5,6 +5,25 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-12
+
+### Added
+- Worker agent: `uv run python -m filemind_worker`, configured with `FILEMIND_WORKER_*` variables or `worker/.env`.
+  - Claim loop that runs one task at a time and polls when the queue is empty.
+  - Heartbeat thread that reports capabilities, the running task id (which keeps its lease) and machine metrics: CPU, RAM and, through NVML, NVIDIA VRAM and utilisation. AMD, Intel and Mac machines report CPU and RAM only.
+  - Graceful shutdown: Ctrl+C once finishes the current task and keeps heartbeating meanwhile; twice gives the task back to the queue.
+  - Waits for the server at startup, and stops if the server rejects its token.
+- Capability registry: handlers register with `@capability("NAME")`. A worker will not advertise a capability it has no handler for. `PermanentError` marks a task dead without retries.
+- EXTRACT capability, which returns text page by page:
+  - PDF through pypdfium2, chosen over PyMuPDF for its permissive licence
+  - DOCX, including tables
+  - text and Markdown, in UTF-8, UTF-16 or cp1252
+  - Pages with almost no text are flagged `needs_ocr` for the OCR fan-out in v0.5.
+- Server: a content-addressed file store under `FILEMIND_STORAGE_DIR`, and `GET /api/worker/tasks/{id}/file`, which serves a task's file only to the worker holding the task.
+
+### Verified
+- End to end on one PC: a real server and worker over HTTP extracted a PDF (with a blank page flagged for OCR) and a text file, dead-lettered an `.exe`, and reported the RTX 3050 through NVML.
+
 ## [0.3.0] - 2026-12-12
 
 ### Added

@@ -226,3 +226,39 @@ class Chunk(Base):
     tsv: Mapped[str] = mapped_column(
         TSVECTOR, Computed("to_tsvector('english', text)", persisted=True)
     )
+
+
+class QueryStatus(StrEnum):
+    PENDING = "pending"  # waiting for a GENERATE worker
+    ANSWERING = "answering"  # a worker is streaming the answer in
+    DONE = "done"
+    FAILED = "failed"
+
+
+class Query(Base):
+    """One question a user asked, with its answer and sources: the query history."""
+
+    __tablename__ = "queries"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('pending', 'answering', 'done', 'failed')", name="queries_status_check"
+        ),
+        Index("ix_queries_user_created", "user_id", "created_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, server_default=func.gen_random_uuid())
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    question: Mapped[str] = mapped_column(Text)
+    answer: Mapped[str] = mapped_column(Text, server_default="")
+    status: Mapped[str] = mapped_column(Text, server_default=QueryStatus.PENDING.value)
+    error: Mapped[str | None] = mapped_column(Text)
+    # [{n, chunk_id, document_id, filename, page_start, page_end, cited}]: a snapshot, so the
+    # history still names its sources after a document is deleted.
+    sources: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, server_default=text("'[]'::jsonb"))
+    search_mode: Mapped[str | None] = mapped_column(Text)  # hybrid or keyword
+    model: Mapped[str | None] = mapped_column(Text)  # the LLM that answered
+    worker_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("workers.id", ondelete="SET NULL")
+    )
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+    finished_at: Mapped[datetime | None]

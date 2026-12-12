@@ -5,6 +5,7 @@ are read by several workers at once. Needs the tesseract program installed on th
 """
 
 import io
+import math
 import os
 import shutil
 from pathlib import Path
@@ -12,7 +13,7 @@ from typing import Any
 
 import pypdfium2 as pdfium
 import pytesseract
-from PIL import Image
+from PIL import Image, ImageOps
 
 from filemind_worker.capabilities import PermanentError, TaskContext, capability
 
@@ -23,6 +24,10 @@ DEFAULT_PATHS = [
     Path("/opt/homebrew/bin/tesseract"),
     Path("/usr/local/bin/tesseract"),
 ]
+
+# A page image larger than this is scaled down (PDF) or refused (image): a hostile file
+# must not make a worker allocate gigabytes. An A4 scan at 300 DPI is about 8.7 MP.
+MAX_PIXELS = 40_000_000
 
 _lang = "eng"
 _dpi = 300
@@ -49,6 +54,15 @@ def configure(tesseract_cmd: str | None, lang: str, dpi: int) -> str:
     return version
 
 
+def render_scale(width_pt: float, height_pt: float, dpi: int) -> float:
+    """Scale for rendering a PDF page at dpi, reduced so the image stays under MAX_PIXELS."""
+    scale = dpi / 72
+    pixels = width_pt * height_pt * scale * scale
+    if pixels > MAX_PIXELS:
+        scale *= math.sqrt(MAX_PIXELS / pixels)
+    return scale
+
+
 def _page_image(data: bytes, page_no: int) -> Image.Image:
     if b"%PDF-" in data[:1024]:
         try:
@@ -59,7 +73,7 @@ def _page_image(data: bytes, page_no: int) -> Image.Image:
             if not 1 <= page_no <= len(pdf):
                 raise PermanentError(f"page {page_no} not in a {len(pdf)}-page PDF")
             page = pdf[page_no - 1]
-            image = page.render(scale=_dpi / 72).to_pil()
+            image = page.render(scale=render_scale(*page.get_size(), _dpi)).to_pil()
             page.close()
             return image
         finally:
@@ -68,8 +82,13 @@ def _page_image(data: bytes, page_no: int) -> Image.Image:
         try:
             image = Image.open(io.BytesIO(data))
             image.seek(page_no - 1)  # multi-page TIFF; page 1 for everything else
+            # Pillow checks only the first frame for decompression bombs: check this one.
+            if image.width * image.height > MAX_PIXELS:
+                raise PermanentError(f"page {page_no} is too large to OCR")
             image.load()
-            return image
+            image = ImageOps.exif_transpose(image)  # phone photos: rotation lives in EXIF
+            # Plain RGB: also turns multi-picture JPEGs (MPO) into an image Tesseract accepts.
+            return image.convert("RGB")
         except (EOFError, OSError, Image.DecompressionBombError) as e:
             raise PermanentError(f"cannot read page {page_no} of the image: {e}") from e
     raise PermanentError("OCR supports PDF pages and PNG, JPEG or TIFF images")

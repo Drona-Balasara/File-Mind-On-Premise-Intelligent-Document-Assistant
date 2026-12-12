@@ -59,10 +59,11 @@ def _docx(data: bytes) -> list[dict[str, Any]]:
 
 
 def _image(data: bytes) -> list[dict[str, Any]]:
-    """An image has no text layer: every frame (multi-page TIFF) is a page for OCR."""
+    """An image has no text layer: each page (a multi-page TIFF has several) needs OCR."""
     try:
         with Image.open(io.BytesIO(data)) as image:
-            frames = getattr(image, "n_frames", 1)
+            # Only TIFF frames are pages. A phone JPEG can hold extra pictures (MPO): one page.
+            frames = image.n_frames if image.format == "TIFF" else 1
     except (OSError, Image.DecompressionBombError) as e:
         raise PermanentError(f"unreadable image: {e}") from e
     return [_page(n, "") for n in range(1, frames + 1)]

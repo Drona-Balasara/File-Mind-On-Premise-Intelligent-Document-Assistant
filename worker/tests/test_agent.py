@@ -124,8 +124,8 @@ def test_heartbeat_reports_capabilities_metrics_and_running_task():
 
 
 def test_unknown_capability_is_refused_at_start():
-    with pytest.raises(ValueError, match="no handler for capabilities: OCR"):
-        make_agent(FakeServer(), caps="EXTRACT,OCR")
+    with pytest.raises(ValueError, match="no handler for capabilities: EMBED"):
+        make_agent(FakeServer(), caps="EXTRACT,EMBED")
 
 
 def test_run_stops_when_asked():
@@ -188,3 +188,13 @@ def test_heartbeat_thread_survives_unexpected_errors(monkeypatch):
     monkeypatch.setattr(agent, "heartbeat", flaky)
     agent._heartbeat_loop()
     assert len(calls) == 2  # kept going after the error
+
+
+def test_consecutive_tasks_on_one_file_download_it_once():
+    sha = "a" * 64
+    payload = {"filename": "n.txt", "file_sha256": sha}
+    server = FakeServer([task(20, payload=payload), task(21, payload=payload)], files={20: b"hi"})
+    agent = make_agent(server)
+    agent.run_once()
+    agent.run_once()  # task 21 has no file on the server: served from the cache
+    assert [outcome for _, outcome, _ in server.reports] == ["complete", "complete"]

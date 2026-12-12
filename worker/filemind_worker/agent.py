@@ -10,7 +10,7 @@ from typing import Any
 import httpx
 
 from filemind_worker import metrics
-from filemind_worker.capabilities import HANDLERS, PermanentError, TaskContext
+from filemind_worker.capabilities import HANDLERS, PermanentError, TaskContext, ocr
 from filemind_worker.config import Settings
 
 log = logging.getLogger("filemind_worker")
@@ -28,8 +28,13 @@ class Agent:
             raise ValueError(f"no handler for capabilities: {', '.join(unknown)}")
         if not settings.capability_list:
             raise ValueError("configure at least one capability")
+        if "OCR" in settings.capability_list:  # fail at start, not on the first scanned page
+            version = ocr.configure(settings.tesseract_cmd, settings.ocr_lang, settings.ocr_dpi)
+            log.info("Tesseract %s, languages: %s", version, settings.ocr_lang)
         self.settings = settings
         self.capabilities = settings.capability_list
+        # Last file downloaded, by sha256: the OCR tasks of one scan all need the same file.
+        self._file_cache: tuple[str, bytes] | None = None
         self.stop = threading.Event()  # set: claim nothing new, exit after the current task
         self._exited = threading.Event()  # set: the main loop is done; heartbeats may stop
         self._current: int | None = None  # id of the task running now
@@ -87,7 +92,8 @@ class Agent:
     def _execute(self, task: dict[str, Any]) -> None:
         task_id = task["id"]
         log.info("Task %s (%s) started, attempt %s", task_id, task["type"], task["attempts"])
-        ctx = TaskContext(task_id=task_id, fetch_file=lambda: self._fetch_file(task_id))
+        sha256 = task["payload"].get("file_sha256")
+        ctx = TaskContext(task_id=task_id, fetch_file=lambda: self._fetch_file(task_id, sha256))
         self._current = task_id
         try:
             result = HANDLERS[task["type"]](task["payload"], ctx)
@@ -112,11 +118,15 @@ class Agent:
         finally:
             self._current = None
 
-    def _fetch_file(self, task_id: int) -> bytes:
+    def _fetch_file(self, task_id: int, sha256: str | None) -> bytes:
+        if sha256 and self._file_cache and self._file_cache[0] == sha256:
+            return self._file_cache[1]
         r = self._http.get(f"/api/worker/tasks/{task_id}/file")
         if r.status_code == 404:
             raise PermanentError("the server has no file for this task")
         r.raise_for_status()
+        if sha256:
+            self._file_cache = (sha256, r.content)
         return r.content
 
     def _report(self, task_id: int, outcome: str, body: dict[str, Any]) -> None:

@@ -10,7 +10,7 @@ from typing import Any
 import httpx
 
 from filemind_worker import metrics, ollama
-from filemind_worker.capabilities import HANDLERS, PermanentError, TaskContext, ocr
+from filemind_worker.capabilities import HANDLERS, PermanentError, TaskContext, generate, ocr
 from filemind_worker.config import Settings
 
 log = logging.getLogger("filemind_worker")
@@ -19,6 +19,10 @@ MAX_ERROR_CHARS = 4000  # the server refuses longer error messages
 
 class TokenRejected(Exception):
     """The server refused this worker's token: revoked, rotated or disabled."""
+
+
+class LeaseLost(Exception):
+    """The server took the task back (lease expired): stop working on it."""
 
 
 class Agent:
@@ -31,10 +35,19 @@ class Agent:
         if "OCR" in settings.capability_list:  # fail at start, not on the first scanned page
             version = ocr.configure(settings.tesseract_cmd, settings.ocr_lang, settings.ocr_dpi)
             log.info("Tesseract %s, languages: %s", version, settings.ocr_lang)
-        if "EMBED" in settings.capability_list:
+        if {"EMBED", "GENERATE"} & set(settings.capability_list):
             ollama.configure(settings.ollama_url, settings.ollama_timeout_seconds, transport)
+        # Check and load the models now: a cold load takes seconds a waiting user should not.
+        if "EMBED" in settings.capability_list:
             ollama.check_model(settings.embedding_model)
+            ollama.embed(settings.embedding_model, ["warm-up"])
             log.info("Ollama at %s has %s", settings.ollama_url, settings.embedding_model)
+        if "GENERATE" in settings.capability_list:
+            ollama.check_model(settings.generation_model)
+            options = {"num_ctx": settings.generation_num_ctx}
+            ollama.load(settings.generation_model, options)
+            generate.configure(settings.generation_model, options)
+            log.info("Ollama at %s has %s", settings.ollama_url, settings.generation_model)
         self.settings = settings
         self.capabilities = settings.capability_list
         # Last file downloaded, by sha256: the OCR tasks of one scan all need the same file.
@@ -100,7 +113,8 @@ class Agent:
         ctx = TaskContext(
             task_id=task_id,
             fetch_file=lambda: self._fetch_file(task_id, sha256),
-            fetch_chunks=lambda: self._fetch_chunks(task_id),
+            get=lambda name: self._task_get(task_id, name),
+            post=lambda name, body: self._task_post(task_id, name, body),
         )
         self._current = task_id
         try:
@@ -137,10 +151,18 @@ class Agent:
             self._file_cache = (sha256, r.content)
         return r.content
 
-    def _fetch_chunks(self, task_id: int) -> list[dict[str, Any]]:
-        r = self._http.get(f"/api/worker/tasks/{task_id}/chunks")
+    def _task_get(self, task_id: int, name: str) -> Any:
+        r = self._http.get(f"/api/worker/tasks/{task_id}/{name}")
+        if r.status_code == 410:
+            raise PermanentError(r.json().get("detail", "gone"))
         r.raise_for_status()
-        return r.json()["chunks"]
+        return r.json()
+
+    def _task_post(self, task_id: int, name: str, body: dict[str, Any]) -> None:
+        r = self._post(self._http, f"/api/worker/tasks/{task_id}/{name}", body)
+        if r.status_code == 409:
+            raise LeaseLost(f"task {task_id} was taken back by the server")
+        r.raise_for_status()
 
     def _report(self, task_id: int, outcome: str, body: dict[str, Any]) -> None:
         r = self._post(self._http, f"/api/worker/tasks/{task_id}/{outcome}", body)

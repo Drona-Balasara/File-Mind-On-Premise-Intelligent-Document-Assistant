@@ -17,6 +17,6 @@ def embed(payload: dict[str, Any], ctx: TaskContext) -> dict[str, Any]:
     if "texts" in payload:
         texts = payload["texts"]
     else:
-        texts = [c["text"] for c in ctx.fetch_chunks()]
+        texts = [c["text"] for c in ctx.get("chunks")["chunks"]]
     vectors = ollama.embed(model, [prefix + t for t in texts]) if texts else []
     return {"model": model, "embeddings": vectors}

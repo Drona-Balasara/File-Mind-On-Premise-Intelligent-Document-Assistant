@@ -1,5 +1,9 @@
 """Minimal client for the local Ollama server (https://ollama.com), which runs the models."""
 
+import json
+from collections.abc import Iterator
+from typing import Any
+
 import httpx
 
 _client: httpx.Client | None = None
@@ -29,7 +33,31 @@ def check_model(model: str) -> None:
     names = {m["name"] for m in r.json().get("models", [])}
     if model not in names and f"{model}:latest" not in names:
         raise ValueError(f"Ollama has no model {model!r}. Run: ollama pull {model}")
-    embed(model, ["warm-up"])  # load it now: a cold load takes seconds a search can't wait
+
+
+def load(model: str, options: dict[str, Any]) -> None:
+    """Load a chat model and keep it loaded. Options must match the chats', or Ollama reloads."""
+    body = {"model": model, "keep_alive": -1, "options": options}
+    _http().post("/api/generate", json=body).raise_for_status()
+
+
+def chat_stream(
+    model: str, messages: list[dict[str, str]], options: dict[str, Any]
+) -> Iterator[str]:
+    """Yield the answer as it is written, piece by piece."""
+    body = {"model": model, "messages": messages, "options": options, "keep_alive": -1}
+    with _http().stream("POST", "/api/chat", json=body) as r:
+        if r.status_code == 404:
+            raise RuntimeError(f"Ollama has no model {model!r} on this worker")
+        r.raise_for_status()
+        for line in r.iter_lines():
+            if not line:
+                continue
+            part = json.loads(line)
+            if "error" in part:
+                raise RuntimeError(f"Ollama: {part['error']}")
+            if piece := part.get("message", {}).get("content"):
+                yield piece
 
 
 def embed(model: str, texts: list[str]) -> list[list[float]]:

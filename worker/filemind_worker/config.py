@@ -22,6 +22,10 @@ class Settings(BaseSettings):
     ollama_url: str = "http://127.0.0.1:11434"
     ollama_timeout_seconds: float = 300.0
     embedding_model: str = "nomic-embed-text"
+    # GENERATE: the chat model this PC runs. It may differ per PC: put a bigger model on a
+    # stronger GPU. num_ctx must hold 6 sources of 600 words (about 5000 tokens) plus the answer.
+    generation_model: str = "llama3.2:3b"
+    generation_num_ctx: int = 8192
     poll_seconds: float = 1.0  # wait between claims when the queue is empty
     heartbeat_seconds: float = 15.0  # must stay well under the server's task lease (60 s)
     timeout_seconds: float = 30.0

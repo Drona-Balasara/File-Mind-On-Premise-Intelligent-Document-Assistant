@@ -6,6 +6,7 @@ from conftest import make_pdf
 
 from filemind_worker import capabilities, metrics
 from filemind_worker.agent import Agent, TokenRejected
+from filemind_worker.capabilities import generate
 from filemind_worker.config import Settings
 
 
@@ -23,6 +24,10 @@ class FakeServer:
         self.down_for = 0  # refuse this many connections first, like a server still booting
         self.chunks: dict[int, list[dict]] = {}
         self.ollama_models = ["nomic-embed-text:latest"]
+        self.ollama_models.append("llama3.2:3b")
+        self.chat_pieces = ["You get ", "24 days ", "[1]."]
+        self.ollama_calls: list[tuple[str, dict]] = []  # (path, body) for generate/chat
+        self.prompt_gone = False
         self.embedded: list[list[str]] = []  # texts Ollama was asked to embed, after warm-up
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
@@ -42,6 +47,10 @@ class FakeServer:
             return (
                 httpx.Response(200, json=self.tasks.pop(0)) if self.tasks else httpx.Response(204)
             )
+        if path.endswith("/prompt"):
+            if self.prompt_gone:
+                return httpx.Response(410, json={"detail": "This question no longer exists"})
+            return httpx.Response(200, json={"messages": [{"role": "user", "content": "Q?"}]})
         if path.endswith("/chunks"):
             return httpx.Response(200, json={"chunks": self.chunks[int(path.split("/")[-2])]})
         if path.endswith("/file"):
@@ -61,6 +70,14 @@ class FakeServer:
 def ollama_route(server: FakeServer, request: httpx.Request) -> httpx.Response:
     if request.url.path == "/api/tags":
         return httpx.Response(200, json={"models": [{"name": n} for n in server.ollama_models]})
+    if request.url.path in ("/api/generate", "/api/chat"):
+        body = json.loads(request.content)
+        server.ollama_calls.append((request.url.path, body))
+        if request.url.path == "/api/generate":
+            return httpx.Response(200, json={"done": True})
+        lines = [json.dumps({"message": {"content": p}, "done": False}) for p in server.chat_pieces]
+        lines.append(json.dumps({"message": {"content": ""}, "done": True}))
+        return httpx.Response(200, content="\n".join(lines).encode())
     texts = json.loads(request.content)["input"]
     if texts != ["warm-up"]:
         server.embedded.append(texts)
@@ -145,8 +162,8 @@ def test_heartbeat_reports_capabilities_metrics_and_running_task():
 
 
 def test_unknown_capability_is_refused_at_start():
-    with pytest.raises(ValueError, match="no handler for capabilities: GENERATE"):
-        make_agent(FakeServer(), caps="EXTRACT,GENERATE")
+    with pytest.raises(ValueError, match="no handler for capabilities: SUMMARIZE"):
+        make_agent(FakeServer(), caps="EXTRACT,SUMMARIZE")
 
 
 def test_run_stops_when_asked():
@@ -275,3 +292,36 @@ def test_embed_model_is_loaded_at_startup_and_kept_loaded():
     finally:
         FakeServer.ollama = original
     assert [(b["input"], b["keep_alive"]) for b in bodies] == [(["warm-up"], -1)]
+
+
+def test_generate_streams_progress_then_completes(monkeypatch):
+    monkeypatch.setattr(generate, "PROGRESS_SECONDS", 0)
+    server = FakeServer([task(40, "GENERATE", {"query_id": "q1"})])
+    make_agent(server, caps="GENERATE").run_once()
+    progress = [b["answer"] for (_, outcome, b) in server.reports if outcome == "progress"]
+    assert progress == ["You get ", "You get 24 days ", "You get 24 days [1]."]
+    assert server.reports[-1] == (
+        40,
+        "complete",
+        {"result": {"model": "llama3.2:3b", "answer": "You get 24 days [1]."}},
+    )
+    # Loaded at start with the same options the chat uses, so Ollama never reloads it.
+    (load_path, load), (chat_path, chat) = server.ollama_calls
+    assert (load_path, chat_path) == ("/api/generate", "/api/chat")
+    assert load["options"] == chat["options"] == {"num_ctx": 8192}
+    assert chat["messages"] == [{"role": "user", "content": "Q?"}]
+
+
+def test_generate_for_a_deleted_question_fails_permanently():
+    server = FakeServer([task(41, "GENERATE", {"query_id": "gone"})])
+    server.prompt_gone = True
+    make_agent(server, caps="GENERATE").run_once()
+    [(_, outcome, body)] = server.reports
+    assert (outcome, body["retryable"]) == ("fail", False)
+
+
+def test_generate_refuses_to_start_without_its_model():
+    server = FakeServer()
+    server.ollama_models = ["nomic-embed-text:latest"]
+    with pytest.raises(ValueError, match="ollama pull llama3.2:3b"):
+        make_agent(server, caps="GENERATE")

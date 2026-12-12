@@ -5,6 +5,40 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-12
+
+### Added
+- Migration 0005: a `queries` table for question history. Each query holds the question, the answer, its status, a snapshot of its sources, the search mode, and the model and worker that answered.
+- `POST /api/queries`: ask a question about your documents.
+  - It retrieves the best 6 passages (hybrid search, your documents only) and queues a priority-0 GENERATE task.
+  - The answer streams back as Server-Sent Events: `query`, then `delta` pieces (`reset` if a retry starts over), then `done` or `error`.
+  - Sources are numbered, and the answer cites them as [1], [2]. Cited sources are marked.
+  - A question with no matching passage gets "I could not find anything about this in your documents." at once, without the LLM.
+  - With no GENERATE worker online, the request returns 503.
+- `GET /api/queries` and `GET /api/queries/{id}`: your own question history.
+- Worker GENERATE capability through Ollama chat. Each PC chooses its model: `FILEMIND_WORKER_GENERATION_MODEL`, default `qwen3.5:4b` with thinking on. The answer streams to the server every 0.25 s.
+- Worker endpoints `GET /api/worker/tasks/{id}/prompt` (holder only) and `POST /api/worker/tasks/{id}/progress`.
+
+### Security
+- GENERATE payloads carry only the query id. The prompt, which holds document text, goes only to the worker holding the task. After the answer is saved, the task keeps only a character count.
+- The system prompt treats sources as data and tells the model to ignore instructions inside them.
+- Asking a question is audited by query id, without the question text.
+
+### Reliability
+- The answer stream is async, so a waiting question does not hold a server thread. It stops when the client disconnects, and the answer is saved either way.
+- Answers are capped at 4096 tokens (`FILEMIND_WORKER_GENERATION_MAX_TOKENS`), thinking included, so a looping model stops.
+- Prompts fit the worker's context: sources are added best first while they fit, so the model never silently loses its instructions.
+
+### Verified
+- End to end on the RTX 3050 PC with 2 workers and qwen3.5:4b (3.3 GB of VRAM; 5.7 of 6 GB used with the embedding model).
+  - Three questions were answered correctly with the right citations.
+  - "What is the CEO's salary?" was answered as not found, instead of a guess.
+  - Generation runs at about 48 tokens/s. With thinking on, the first word took 27 to 73 s, because the model thinks for 500 to 3000 tokens first. With thinking off, the same answer took 0.6 s.
+
+### Known limitations
+- With thinking on, the stream shows nothing until the model starts answering. Set `FILEMIND_WORKER_GENERATION_THINK=false` for fast answers.
+- llama.cpp is still to be compared with Ollama as the LLM runtime (planned).
+
 ## [0.6.0] - 2026-12-12
 
 ### Added

@@ -3,8 +3,13 @@ name = "filemind-server"
 version = "0.1.0"
 requires-python = ">=3.12"
 dependencies = [
+    "alembic>=1.20.1",
+    "argon2-cffi>=25.1.0",
     "fastapi>=0.167.0",
+    "psycopg[binary]>=3.3.10",
     "pydantic-settings>=2.16.4",
+    "pyjwt>=2.15.1",
+    "sqlalchemy>=2.1.10",
     "uvicorn[standard]>=0.56.0",
 ]
 

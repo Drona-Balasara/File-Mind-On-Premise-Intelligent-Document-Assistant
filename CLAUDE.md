@@ -5,7 +5,7 @@ On-premise AI document assistant. One Main Server (`server/`), N generic workers
 ## Commands
 - Server: `cd server && uv run ruff check . && uv run ruff format --check . && uv run pytest -q`
 - Worker: `cd worker && uv run ruff check . && uv run pytest -q`
-- Web: `cd web && npm run lint && npm run build`
+- Web: `cd web && npm run lint && npm test && npm run build`
 - DB: `docker compose -f deploy/compose.yaml up -d` (needs `deploy/.env`)
 
 ## Git workflow (required)

@@ -21,7 +21,7 @@ type SketchProps<T extends ElementType> = {
 } & Omit<ComponentPropsWithoutRef<T>, 'as' | 'children'>
 
 export function Sketch<T extends ElementType = 'div'>(props: SketchProps<T>) {
-  const { seed, as, children, roughness = 1.1, className, ...rest } = props as SketchProps<'div'> & {
+  const { seed, as, children, roughness = 1.5, className, ...rest } = props as SketchProps<'div'> & {
     as?: ElementType
   }
   const Tag: ElementType = as ?? 'div'
@@ -39,7 +39,7 @@ export function Sketch<T extends ElementType = 'div'>(props: SketchProps<T>) {
       const shape = rough.svg(svg).rectangle(2, 2, width - 4, height - 4, {
         seed: seedOf(seed),
         roughness,
-        bowing: 0.6,
+        bowing: 1.2,
         stroke: 'currentColor',
         strokeWidth: 1.4,
       })
@@ -69,7 +69,7 @@ export function Button({ seed, variant = 'default', className = '', type, ...res
     <Sketch
       as="button"
       seed={seed}
-      roughness={0.9}
+      roughness={1.3}
       type={type ?? 'button'}
       className={`btn btn-${variant} ${className}`}
       {...rest}
@@ -83,7 +83,7 @@ export function Island({
   className = '',
   ...rest
 }: { seed: string } & ComponentPropsWithoutRef<'section'>) {
-  return <Sketch as="section" seed={seed} roughness={1.3} className={`island ${className}`} {...rest} />
+  return <Sketch as="section" seed={seed} roughness={1.8} className={`island ${className}`} {...rest} />
 }
 
 type FieldProps = {
@@ -99,7 +99,7 @@ export function Field({ seed, label, id, multiline, className = '', ...rest }: F
   return (
     <div className={`field ${className}`}>
       <label htmlFor={fieldId}>{label}</label>
-      <Sketch seed={seed} roughness={0.8} className="field-box">
+      <Sketch seed={seed} roughness={1.2} className="field-box">
         {multiline ? (
           <textarea id={fieldId} {...rest} />
         ) : (

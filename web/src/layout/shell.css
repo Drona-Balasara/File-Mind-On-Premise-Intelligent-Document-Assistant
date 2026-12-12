@@ -1,0 +1,163 @@
+.shell {
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+  padding: var(--space-4);
+  gap: var(--space-4);
+}
+
+.skip-link {
+  position: absolute;
+  left: var(--space-4);
+  top: -3rem;
+  z-index: 10;
+  padding: var(--space-2) var(--space-3);
+  background: var(--island);
+  border: 2px solid var(--ink);
+}
+
+.skip-link:focus {
+  top: var(--space-4);
+}
+
+/* Three islands float on the whiteboard: mark, tools, account. */
+.topbar {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: start;
+  gap: var(--space-4);
+}
+
+.topbar-island {
+  padding: var(--space-2) var(--space-4);
+  justify-self: start;
+}
+
+.account {
+  justify-self: end;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  max-width: 100%;
+}
+
+.account-email {
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 16rem;
+}
+
+.logo {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--ink);
+}
+
+.logo-name {
+  font-size: 1.45rem;
+  line-height: 1;
+}
+
+.toolbar {
+  padding: var(--space-1) var(--space-2);
+}
+
+.toolbar ul {
+  display: flex;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.tool {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-radius: 6px;
+  color: var(--ink);
+  text-decoration: none;
+  font-size: 1.1rem;
+}
+
+.tool svg path {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.tool:hover {
+  background: var(--primary-pale);
+}
+
+/* The selected tool is filled, like Excalidraw's active tool. */
+.tool[aria-current='page'] {
+  background: var(--primary-pale);
+  color: var(--ink);
+}
+
+.tool kbd {
+  font-family: var(--font-text);
+  font-size: 0.7rem;
+  color: var(--muted);
+  align-self: flex-end;
+}
+
+.hint {
+  align-self: center;
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  margin-top: calc(var(--space-2) * -1);
+}
+
+.hint p {
+  margin: var(--space-4) 0 0;
+  font-size: 1.15rem;
+  color: var(--primary);
+}
+
+.hint-arrow {
+  width: 60px;
+  height: 50px;
+  flex: none;
+}
+
+.hint-arrow path {
+  fill: none;
+  stroke: var(--primary);
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+
+.main {
+  width: min(100%, 64rem);
+  margin: 0 auto;
+  outline: none;
+}
+
+@media (max-width: 760px) {
+  .topbar {
+    grid-template-columns: 1fr;
+  }
+
+  .topbar-island,
+  .account {
+    justify-self: stretch;
+  }
+
+  .toolbar {
+    justify-self: center;
+  }
+
+  .tool span {
+    font-size: 1rem;
+  }
+}

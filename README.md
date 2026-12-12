@@ -53,8 +53,12 @@ uv run uvicorn app.main:app --reload
 docker compose -f ../deploy/compose.yaml exec db createdb -U filemind filemind_test
 FILEMIND_TEST_DATABASE_URL=postgresql+psycopg://filemind:<password>@127.0.0.1:5432/filemind_test uv run pytest
 
-# Worker
-cd worker && uv sync && uv run pytest
+# Worker (one per PC; Windows or macOS)
+# An admin registers the worker first: POST /api/admin/workers returns its token once.
+cd worker && uv sync
+cp .env.example .env                    # then set the server URL, token and capabilities
+uv run python -m filemind_worker        # Ctrl+C once: finish the task; twice: stop now
+uv run pytest
 
 # Web
 cd web && npm install && npm run dev

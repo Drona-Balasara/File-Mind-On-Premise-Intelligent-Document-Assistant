@@ -1,5 +1,6 @@
 """Endpoints workers call. Workers pull work; the server decides which task each one gets."""
 
+import uuid
 from datetime import timedelta
 from typing import Any
 
@@ -8,11 +9,19 @@ from fastapi.responses import FileResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app import queue, storage
+from app import answers, queue, storage
 from app.api.deps import CurrentWorker, SettingsDep
 from app.db import SessionDep
-from app.models import Chunk, Task, Worker
-from app.schemas import ClaimIn, CompleteIn, FailIn, HeartbeatIn, HeartbeatOut, TaskOut
+from app.models import Chunk, Query, Task, Worker
+from app.schemas import (
+    ClaimIn,
+    CompleteIn,
+    FailIn,
+    HeartbeatIn,
+    HeartbeatOut,
+    ProgressIn,
+    TaskOut,
+)
 
 # Results such as an embedding batch can be large; anything bigger is refused unread.
 router = APIRouter(prefix="/api/worker", tags=["worker"], max_body_size=8 * 1024 * 1024)
@@ -99,3 +108,31 @@ def task_chunks(task_id: int, worker: CurrentWorker, session: SessionDep) -> dic
         ).all()
     )
     return {"chunks": [{"id": i, "text": rows[i]} for i in ids if i in rows]}
+
+
+def _query_of(session: Session, task: Task) -> Query:
+    query_id = (task.payload or {}).get("query_id")
+    query = session.get(Query, uuid.UUID(query_id), with_for_update=True) if query_id else None
+    if query is None:
+        # The asker's account was deleted meanwhile: nothing left to answer.
+        raise HTTPException(status.HTTP_410_GONE, "This question no longer exists")
+    return query
+
+
+@router.get("/tasks/{task_id}/prompt")
+def task_prompt(
+    task_id: int, worker: CurrentWorker, session: SessionDep, settings: SettingsDep
+) -> dict[str, Any]:
+    """The LLM messages for a GENERATE task. Holders only: they contain document text."""
+    task = _held(session, worker, task_id)
+    return answers.prompt(session, _query_of(session, task), settings)
+
+
+@router.post("/tasks/{task_id}/progress", status_code=status.HTTP_204_NO_CONTENT)
+def task_progress(
+    task_id: int, body: ProgressIn, worker: CurrentWorker, session: SessionDep
+) -> None:
+    """A GENERATE worker sends the answer so far; the asker's stream relays it."""
+    task = _held(session, worker, task_id)
+    answers.record_progress(_query_of(session, task), body.answer)
+    session.commit()

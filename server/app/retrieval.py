@@ -7,15 +7,15 @@ documents, so no ranking step can leak another user's chunk.
 import time
 import uuid
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 
 from pydantic import ValidationError
-from sqlalchemy import exists, select, text
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app import queue
 from app.core.config import Settings
-from app.models import Capability, Task, TaskStatus, Worker, WorkerState
+from app.models import Capability, Task, TaskStatus
 from app.pipeline import EmbedResult, embed_payload
 
 RRF_K = 60  # the usual constant: dampens the weight of the very top ranks
@@ -40,7 +40,8 @@ def embed_query(session: Session, settings: Settings, query: str) -> list[float]
 
     The question text is removed from the task afterwards, so admins cannot read it there.
     """
-    if not _embedder_online(session, settings):
+    lease = timedelta(seconds=settings.task_lease_seconds)
+    if not queue.worker_online(session, Capability.EMBED, lease):
         return None  # don't make the user wait for a worker that isn't there
     payload = embed_payload(settings.embedding_model, settings.embed_query_prefix, texts=[query])
     task = queue.enqueue(session, Capability.EMBED, payload, priority=0, max_attempts=1)
@@ -62,21 +63,6 @@ def embed_query(session: Session, settings: Settings, query: str) -> list[float]
     finally:
         _forget(session, task)
     return vector
-
-
-def _embedder_online(session: Session, settings: Settings) -> bool:
-    recent = datetime.now(UTC) - timedelta(seconds=settings.task_lease_seconds)
-    return bool(
-        session.scalar(
-            select(
-                exists().where(
-                    Worker.state == WorkerState.ACTIVE,
-                    Worker.capabilities.contains([Capability.EMBED.value]),
-                    Worker.last_heartbeat > recent,
-                )
-            )
-        )
-    )
 
 
 @queue.on_finish

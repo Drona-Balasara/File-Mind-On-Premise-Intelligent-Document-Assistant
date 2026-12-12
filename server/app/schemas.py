@@ -141,3 +141,33 @@ class SearchOut(BaseModel):
     # hybrid: meaning + keywords. keyword: no worker embedded the question in time.
     mode: str
     hits: list[SearchHit]
+
+
+class AskIn(BaseModel):
+    question: str = Field(min_length=1, max_length=2000)
+
+
+class SourceOut(BaseModel):
+    n: int
+    document_id: uuid.UUID
+    filename: str
+    page_start: int
+    page_end: int
+    cited: bool
+
+
+class QueryOut(BaseModel):
+    id: uuid.UUID
+    question: str
+    answer: str
+    status: str
+    error: str | None
+    sources: list[SourceOut]
+    search_mode: str | None
+    model: str | None
+    created_at: datetime
+    finished_at: datetime | None
+
+
+class ProgressIn(BaseModel):
+    answer: str = Field(max_length=200_000)  # the whole answer so far, not a delta

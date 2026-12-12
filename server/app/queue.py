@@ -9,7 +9,7 @@ from collections.abc import Callable, Iterable
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import ColumnElement, case, select, update
+from sqlalchemy import ColumnElement, case, exists, select, update
 from sqlalchemy.orm import Session
 
 from app.models import Capability, Task, TaskStatus, Worker, WorkerState
@@ -186,3 +186,19 @@ def retry_dead(task: Task) -> None:
     task.attempts = 0
     task.worker_id = None
     task.finished_at = None
+
+
+def worker_online(session: Session, capability: Capability, within: timedelta) -> bool:
+    """Whether an active worker with this capability sent a heartbeat recently."""
+    recent = datetime.now(UTC) - within
+    return bool(
+        session.scalar(
+            select(
+                exists().where(
+                    Worker.state == WorkerState.ACTIVE,
+                    Worker.capabilities.contains([capability.value]),
+                    Worker.last_heartbeat > recent,
+                )
+            )
+        )
+    )

@@ -3,10 +3,10 @@ import time
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from sqlalchemy import select, update
+from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 
-from app import queue, storage
+from app import pipeline, queue, storage
 from app.core.config import get_settings
 from app.models import Capability, Chunk, Document, Page, Role, Task, TaskStatus
 
@@ -167,12 +167,12 @@ def test_delete_removes_file_only_when_unused(client, make_user, login, ana):
 # --- pipeline -------------------------------------------------------------------------------
 
 
-def test_text_pdf_is_chunked_embedded_then_ready(client, db, ana, worker):
+def test_text_pdf_is_ready_once_chunked_then_embedded(client, db, ana, worker):
     w = worker("w1")
     d = upload(client, ana).json()
     pages = [page(1, "alpha " * 400), page(2, "beta " * 400)]
     run(client, w, EXTRACT, {"pages": pages})
-    assert doc(client, ana, d["id"])["status"] == "processing"  # waiting for embeddings
+    assert doc(client, ana, d["id"])["status"] == "ready"  # keyword-searchable already
     assert embed_all(client, w) == 1  # 2 chunks fit one batch
 
     body = doc(client, ana, d["id"])
@@ -327,8 +327,7 @@ def test_large_extract_result_is_accepted(client, ana, worker):
     d = upload(client, ana)
     big = "word " * (2 * 2**20)  # 10 MiB of text: over the 8 MiB limit of other worker calls
     run(client, w, EXTRACT, {"pages": [page(1, big)]})
-    body = doc(client, ana, d.json()["id"])
-    assert (body["status"], body["error"]) == ("processing", None)  # stored; now embedding
+    assert doc(client, ana, d.json()["id"])["status"] == "ready"
 
 
 def test_delete_succeeds_even_if_the_file_cannot_be_removed(client, ana, monkeypatch):
@@ -396,3 +395,16 @@ def test_worker_reads_chunk_text_only_for_its_embed_task(client, ana, worker):
     assert client.get(url, headers=other).status_code == 409
     [chunk] = client.get(url, headers=holder).json()["chunks"]
     assert chunk["text"] == "chunk text for embedding"
+
+
+def test_backfill_queues_only_chunks_missing_embeddings(client, db, ana, worker):
+    w = worker("w1")
+    upload(client, ana)
+    run(client, w, EXTRACT, {"pages": [page(1, "old document from before embeddings")]})
+    assert pipeline.queue_missing_embeddings(db) == 0  # already queued by ingestion
+    db.execute(delete(Task))
+    db.commit()
+    assert pipeline.queue_missing_embeddings(db) == 1
+    db.commit()
+    assert embed_all(client, w) == 1
+    assert pipeline.queue_missing_embeddings(db) == 0  # all embedded now

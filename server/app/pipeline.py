@@ -1,13 +1,18 @@
-"""Ingestion pipeline: EXTRACT, one OCR task per scanned page, chunking, EMBED batches. Ready.
+"""Ingestion pipeline: EXTRACT, one OCR task per scanned page, chunking. Then ready.
+
+Chunking also queues EMBED batches. They fill in embeddings for semantic search but do not
+hold the document back: it is keyword-searchable as soon as it is chunked, even with no
+EMBED worker running.
 
 Runs as a queue finish hook, inside the transaction that finishes the task. The document row
 is locked first, so two OCR tasks finishing at once cannot both (or neither) finalize it.
 """
 
+import uuid
 from typing import Annotated
 
 from pydantic import BaseModel, Field, TypeAdapter, ValidationError
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import bindparam, delete, func, select, text, update
 from sqlalchemy.orm import Session
 
 from app import queue
@@ -56,9 +61,9 @@ def start(session: Session, document: Document) -> Task:
 
 
 def reopen(session: Session, task: Task) -> None:
-    """An admin retried a dead task: put its document back in processing."""
-    if task.document_id is None:
-        return
+    """An admin retried a dead EXTRACT or OCR task: put its document back in processing."""
+    if task.document_id is None or task.type == Capability.EMBED:
+        return  # EMBED never gates readiness: a retry just fills the embeddings in
     document = session.get(Document, task.document_id, with_for_update=True)
     if document is not None:
         document.status = DocumentStatus.PROCESSING
@@ -93,8 +98,13 @@ def _scrub(task: Task) -> None:
 
 def _advance(session: Session, task: Task) -> None:
     document = session.get(Document, task.document_id, with_for_update=True)
-    if document is None or document.status != DocumentStatus.PROCESSING:
-        return  # deleted meanwhile, or already settled
+    if document is None:
+        return  # deleted meanwhile
+    if task.type == Capability.EMBED:
+        _store_embeddings(session, document, task)
+        return
+    if document.status != DocumentStatus.PROCESSING:
+        return  # already settled
 
     if task.type == Capability.EXTRACT:
         if task.status == TaskStatus.DEAD:
@@ -115,8 +125,6 @@ def _advance(session: Session, task: Task) -> None:
             page.text = _clean(text)
         else:
             _note(document, f"OCR failed on page {task.payload['page']}")
-    elif task.type == Capability.EMBED:
-        _store_embeddings(session, document, task)
 
     session.flush()
     outstanding = session.scalar(
@@ -124,14 +132,12 @@ def _advance(session: Session, task: Task) -> None:
         .select_from(Task)
         .where(
             Task.document_id == document.id,
+            Task.type.in_([Capability.EXTRACT, Capability.OCR]),
             Task.status.in_([TaskStatus.QUEUED, TaskStatus.RUNNING]),
         )
     )
     if outstanding == 0:
-        if task.type == Capability.EMBED:
-            _settle(document, DocumentStatus.READY, document.error)
-        else:
-            _chunk_and_embed(session, document)
+        _chunk_and_embed(session, document)
 
 
 def _store_embeddings(session: Session, document: Document, task: Task) -> None:
@@ -148,10 +154,14 @@ def _store_embeddings(session: Session, document: Document, task: Task) -> None:
         # Keyword search still finds these chunks; only semantic search misses them.
         _note(document, f"{len(ids)} chunks could not be embedded")
         return
+    chunks = Chunk.__table__
+    # Core executemany: chunks deleted meanwhile (re-chunked after a retry) are skipped.
     session.execute(
-        update(Chunk),
+        update(chunks)
+        .where(chunks.c.id == bindparam("chunk_id"), chunks.c.document_id == document.id)
+        .values(embedding=bindparam("vector"), embedding_model=result.model),
         [
-            {"id": chunk_id, "embedding": vector, "embedding_model": result.model}
+            {"chunk_id": chunk_id, "vector": vector}
             for chunk_id, vector in zip(ids, result.embeddings, strict=True)
         ],
     )
@@ -202,14 +212,47 @@ def _chunk_and_embed(session: Session, document: Document) -> None:
     ]
     session.add_all(rows)
     session.flush()  # assigns chunk ids
+    _queue_embeddings(session, document.id, [c.id for c in rows])
+    _settle(document, DocumentStatus.READY, document.error)
+
+
+def _queue_embeddings(session: Session, document_id: uuid.UUID, chunk_ids: list[int]) -> int:
     settings = get_settings()
     size = settings.embed_batch_size
-    for start in range(0, len(rows), size):
-        ids = [c.id for c in rows[start : start + size]]
+    for start in range(0, len(chunk_ids), size):
         payload = embed_payload(
-            settings.embedding_model, settings.embed_document_prefix, chunk_ids=ids
+            settings.embedding_model,
+            settings.embed_document_prefix,
+            chunk_ids=chunk_ids[start : start + size],
         )
-        queue.enqueue(session, Capability.EMBED, payload, document_id=document.id)
+        queue.enqueue(session, Capability.EMBED, payload, document_id=document_id)
+    return -(-len(chunk_ids) // size)
+
+
+def queue_missing_embeddings(session: Session) -> int:
+    """Queue EMBED batches for ready chunks with no embedding from the configured model.
+
+    Covers documents ingested before embeddings existed, failed batches, and a change of
+    embedding model. Chunks already in an open EMBED task are skipped. Returns tasks queued.
+    """
+    rows = session.execute(
+        text(
+            """
+            SELECT c.document_id, c.id FROM chunks c JOIN documents d ON d.id = c.document_id
+            WHERE d.status = 'ready' AND c.embedding_model IS DISTINCT FROM :model
+              AND c.id NOT IN (
+                  SELECT jsonb_array_elements_text(payload -> 'chunk_ids')::bigint FROM tasks
+                  WHERE type = 'EMBED' AND status IN ('queued', 'running')
+                    AND payload ? 'chunk_ids')
+            ORDER BY c.document_id, c.id
+            """
+        ),
+        {"model": get_settings().embedding_model},
+    ).all()
+    by_document: dict[uuid.UUID, list[int]] = {}
+    for document_id, chunk_id in rows:
+        by_document.setdefault(document_id, []).append(chunk_id)
+    return sum(_queue_embeddings(session, d, ids) for d, ids in by_document.items())
 
 
 def _settle(document: Document, status: DocumentStatus, error: str | None) -> None:

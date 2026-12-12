@@ -5,6 +5,7 @@ from fastapi import FastAPI
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
+from app import pipeline
 from app.api import admin, auth, documents, search, worker
 from app.core.config import get_settings
 
@@ -13,6 +14,10 @@ from app.core.config import get_settings
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     engine = create_engine(get_settings().database_url, pool_pre_ping=True)
     app.state.sessionmaker = sessionmaker(engine, expire_on_commit=False)
+    with app.state.sessionmaker() as session:
+        # Documents from before embeddings, failed batches, or a new embedding model.
+        pipeline.queue_missing_embeddings(session)
+        session.commit()
     yield
     engine.dispose()
 

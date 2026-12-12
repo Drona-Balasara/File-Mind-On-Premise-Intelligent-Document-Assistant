@@ -1,12 +1,12 @@
 import threading
 import time
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app import queue
+from app import queue, retrieval
 from app.core.config import get_settings
 from app.core.security import new_token
 from app.models import Capability, Chunk, Document, Role, Task, User, Worker
@@ -68,7 +68,12 @@ def search(client, headers, query, top_k=6):
 def answer_query_embeddings(engine, vector: list[float], stop: threading.Event) -> None:
     """A stand-in EMBED worker: answers query embedding tasks with a fixed vector."""
     with Session(engine) as s:
-        worker = Worker(name="embedder", token_hash=new_token()[1])
+        worker = Worker(
+            name="embedder",
+            token_hash=new_token()[1],
+            capabilities=["EMBED"],
+            last_heartbeat=datetime.now(UTC),
+        )
         s.add(worker)
         s.commit()
         while not stop.is_set():
@@ -159,3 +164,25 @@ def test_search_needs_login_and_validates(client, make_user, login):
     headers = login("ana@corp.lan")
     assert client.post(SEARCH, json={"query": ""}, headers=headers).status_code == 422
     assert client.post(SEARCH, json={"query": "x", "top_k": 99}, headers=headers).status_code == 422
+
+
+def test_no_wait_and_no_task_when_no_embed_worker_is_online(client, make_user, login, db):
+    make_user("ana@corp.lan")
+    t0 = time.monotonic()
+    assert search(client, login("ana@corp.lan"), "budget")["mode"] == "keyword"
+    assert time.monotonic() - t0 < 1  # the default timeout is 5 s
+    assert db.scalars(select(Task)).all() == []
+
+
+def test_late_query_result_is_not_kept(db):
+    worker = Worker(name="late", token_hash=new_token()[1])
+    db.add(worker)
+    task = queue.enqueue(db, Capability.EMBED, {"model": "m", "texts": ["secret question"]})
+    db.commit()
+    claimed = queue.claim_next(db, worker, [Capability.EMBED], timedelta(seconds=30))
+    db.commit()
+    retrieval._forget(db, claimed)  # the search gave up while the worker was still busy
+    queue.complete(db, db.get(Task, task.id), {"model": "m", "embeddings": [[0.5] * DIM]})
+    db.commit()
+    db.refresh(task)
+    assert (task.payload["texts"], task.result) == (1, None)

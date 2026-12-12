@@ -42,8 +42,16 @@ cp deploy/.env.example deploy/.env      # then set POSTGRES_PASSWORD
 docker compose -f deploy/compose.yaml up -d
 
 # Server
-cd server && uv sync && uv run uvicorn app.main:app --reload
-# -> http://127.0.0.1:8000/api/health
+cd server && uv sync
+cp .env.example .env                    # then set the DB password and FILEMIND_JWT_SECRET
+uv run alembic upgrade head
+uv run python -m app.seed_admin admin@example.com   # prompts for a password (12+ chars)
+uv run uvicorn app.main:app --reload
+# -> http://127.0.0.1:8000/api/health, API docs at /docs
+
+# Server tests use a separate, disposable database (its contents are wiped)
+docker compose -f ../deploy/compose.yaml exec db createdb -U filemind filemind_test
+FILEMIND_TEST_DATABASE_URL=postgresql+psycopg://filemind:<password>@127.0.0.1:5432/filemind_test uv run pytest
 
 # Worker
 cd worker && uv sync && uv run pytest

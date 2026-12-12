@@ -157,7 +157,13 @@
     justify-self: center;
   }
 
-  .tool span {
-    font-size: 1rem;
+  /* No physical keyboard to speak of: drop the shortcut hints so the tools fit. */
+  .tool kbd {
+    display: none;
+  }
+
+  .tool {
+    padding: var(--space-2);
+    gap: var(--space-1);
   }
 }

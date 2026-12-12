@@ -193,3 +193,24 @@ select {
 .login-island h1 {
   margin-top: var(--space-4);
 }
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.question-echo {
+  font-size: 1.35rem;
+  overflow-wrap: anywhere;
+}
+
+.thinking {
+  font-size: 1.2rem;
+}
+
+.note {
+  margin: var(--space-4) 0 0;
+  font-size: 0.9rem;
+}

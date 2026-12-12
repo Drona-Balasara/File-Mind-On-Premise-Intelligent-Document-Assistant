@@ -1,0 +1,88 @@
+.drop-zone {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-2);
+  padding: var(--space-8) var(--space-4);
+  border-radius: 8px;
+  text-align: center;
+  color: var(--muted);
+}
+
+.drop-zone.is-dragging {
+  background: var(--primary-pale);
+  color: var(--primary);
+}
+
+.drop-title {
+  margin: 0;
+  font-size: 1.6rem;
+  color: var(--ink);
+}
+
+.uploads,
+.doc-list {
+  display: grid;
+  gap: var(--space-2);
+  margin: var(--space-4) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.uploads li,
+.doc-list li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2) 0;
+}
+
+.doc-list li + li {
+  border-top: 1px dashed var(--grid-dot);
+}
+
+.uploads progress {
+  flex: 1;
+  accent-color: var(--primary);
+}
+
+.doc-main {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+}
+
+.doc-name {
+  overflow-wrap: anywhere;
+  font-weight: 600;
+}
+
+.doc-meta {
+  font-size: 0.9rem;
+}
+
+.doc-error {
+  font-size: 0.9rem;
+}
+
+/* Status as a filled highlighter mark, the colour backed by the word. */
+.pill {
+  font-family: var(--font-hand);
+  padding: 0.1rem 0.6rem;
+  border-radius: 999px 600px 800px 500px;
+  font-size: 0.95rem;
+  white-space: nowrap;
+  color: var(--ink);
+}
+
+.pill-ready {
+  background: var(--ok);
+}
+
+.pill-processing {
+  background: var(--busy);
+}
+
+.pill-failed {
+  background: var(--bad);
+  white-space: normal;
+}

@@ -10,11 +10,8 @@
   height: 100%;
   pointer-events: none;
   overflow: visible;
-}
-
-/* Content sits above the border so text is never under a stroke. */
-.sketch > :not(.sketch-border) {
-  position: relative;
+  /* Drawn over the content (an autofilled input paints its own background), never clickable. */
+  z-index: 1;
 }
 
 .island {
@@ -36,6 +33,7 @@
   cursor: pointer;
   font-size: 1.05rem;
   line-height: 1;
+  white-space: nowrap;
 }
 
 .btn:hover:not(:disabled) {

@@ -1,9 +1,112 @@
-import { Island } from '../ui/sketch'
+import { type FormEvent, type KeyboardEvent, useEffect, useRef, useState } from 'react'
+import { ask, type Query } from '../api'
+import { Answer } from '../ui/Answer'
+import { Button, Field, Island } from '../ui/sketch'
+
+type State =
+  | { phase: 'idle' }
+  | { phase: 'asking'; question: string; query?: Query; answer: string }
+  | { phase: 'done'; query: Query }
+  | { phase: 'failed'; question: string; message: string; query?: Query; answer: string }
 
 export function Ask() {
+  const [state, setState] = useState<State>({ phase: 'idle' })
+  const abort = useRef<AbortController | null>(null)
+  const form = useRef<HTMLFormElement>(null)
+
+  useEffect(() => () => abort.current?.abort(), [])
+
+  const submit = async (e?: FormEvent<HTMLFormElement>) => {
+    e?.preventDefault()
+    if (!form.current) return
+    const question = String(new FormData(form.current).get('question') ?? '').trim()
+    if (!question || state.phase === 'asking') return
+    abort.current = new AbortController()
+    let current: Extract<State, { phase: 'asking' }> = { phase: 'asking', question, answer: '' }
+    setState(current)
+    const update = (next: typeof current) => setState((current = next))
+    try {
+      await ask(
+        question,
+        (ev) => {
+          if (ev.event === 'query') update({ ...current, query: ev.data })
+          else if (ev.event === 'delta') update({ ...current, answer: current.answer + ev.data.text })
+          else if (ev.event === 'reset') update({ ...current, answer: ev.data.text })
+          else if (ev.event === 'done') setState({ phase: 'done', query: ev.data })
+          else setState({ ...current, phase: 'failed', message: ev.data.message })
+        },
+        abort.current.signal,
+      )
+    } catch (err) {
+      if ((err as Error).name !== 'AbortError')
+        setState({ ...current, phase: 'failed', message: (err as Error).message })
+    }
+  }
+
+  // Enter asks, Shift+Enter adds a line, as in a chat.
+  const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement | HTMLInputElement>) => {
+    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+      e.preventDefault()
+      submit()
+    }
+  }
+
+  const question = state.phase === 'done' ? state.query.question : state.phase === 'idle' ? '' : state.question
+  const answer = state.phase === 'done' ? state.query.answer : state.phase === 'idle' ? '' : state.answer
+  const sources = (state.phase === 'done' ? state.query : state.phase === 'idle' ? undefined : state.query)?.sources
+
   return (
-    <Island seed="ask-island">
-      <h1>Ask</h1>
-    </Island>
+    <div className="stack">
+      <Island seed="ask-island">
+        <h1>Ask your documents</h1>
+        <form ref={form} className="stack" onSubmit={submit}>
+          <Field
+            seed="question"
+            label="Question"
+            name="question"
+            multiline
+            rows={3}
+            maxLength={2000}
+            required
+            placeholder="What does the contract say about notice periods?"
+            onKeyDown={onKeyDown}
+          />
+          <div className="row">
+            <Button seed="ask-submit" variant="primary" type="submit" disabled={state.phase === 'asking'}>
+              {state.phase === 'asking' ? 'Answering…' : 'Ask'}
+            </Button>
+            {state.phase === 'asking' && (
+              <Button seed="ask-stop" variant="quiet" onClick={() => abort.current?.abort()}>
+                Stop
+              </Button>
+            )}
+            <span className="muted">Enter to ask, Shift+Enter for a new line</span>
+          </div>
+        </form>
+      </Island>
+
+      {state.phase !== 'idle' && (
+        <Island seed="answer-island" aria-labelledby="answer-title" aria-busy={state.phase === 'asking'}>
+          <h2 id="answer-title" className="question-echo">
+            {question}
+          </h2>
+          {state.phase === 'asking' && !answer && (
+            <p className="muted hand thinking">Reading your documents and thinking…</p>
+          )}
+          {answer && <Answer id="current" answer={answer} sources={sources ?? []} />}
+          {state.phase === 'failed' && (
+            <p role="alert" className="error">
+              {state.message}
+            </p>
+          )}
+          <p className="visually-hidden" aria-live="polite">
+            {state.phase === 'done' ? 'The answer is ready.' : ''}
+          </p>
+          {state.phase === 'done' && state.query.search_mode === 'keyword' && (
+            <p className="muted note">Matched by keywords only: no embedding worker was online.</p>
+          )}
+        </Island>
+      )}
+    </div>
   )
 }

@@ -1,0 +1,44 @@
+.answer-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-width: 70ch;
+  font-size: 1.05rem;
+  line-height: 1.65;
+}
+
+.cite {
+  font-size: 0.75em;
+  line-height: 0;
+  color: var(--primary);
+}
+
+.cite a {
+  padding: 0 0.1em;
+  font-weight: 700;
+}
+
+.sources {
+  margin-top: var(--space-4);
+}
+
+.sources summary {
+  cursor: pointer;
+  font-size: 1.15rem;
+}
+
+.sources ol {
+  margin: var(--space-2) 0 0;
+  padding-left: 1.6rem;
+  color: var(--muted);
+}
+
+/* A cited source is underlined like a highlighter stroke. */
+.sources li.is-cited {
+  color: var(--ink);
+  text-decoration: underline wavy var(--primary);
+  text-underline-offset: 4px;
+}
+
+.sources li:target {
+  background: var(--primary-pale);
+}

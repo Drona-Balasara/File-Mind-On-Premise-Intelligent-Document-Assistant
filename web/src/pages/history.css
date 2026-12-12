@@ -1,0 +1,34 @@
+.history {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.history li + li {
+  border-top: 1px dashed var(--grid-dot);
+}
+
+.history summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-4);
+  padding: var(--space-3) 0;
+  cursor: pointer;
+}
+
+.history-question {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.history time {
+  font-size: 0.9rem;
+  white-space: nowrap;
+}
+
+.history details[open] {
+  padding-bottom: var(--space-4);
+}

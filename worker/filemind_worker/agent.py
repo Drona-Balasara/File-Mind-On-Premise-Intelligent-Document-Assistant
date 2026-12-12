@@ -1,0 +1,149 @@
+"""The worker agent: heartbeat in the background, claim a task, run its handler, report back.
+
+One task runs at a time. Run more worker processes on a machine to get more parallelism.
+"""
+
+import logging
+import threading
+from typing import Any
+
+import httpx
+
+from filemind_worker import metrics
+from filemind_worker.capabilities import HANDLERS, PermanentError, TaskContext
+from filemind_worker.config import Settings
+
+log = logging.getLogger("filemind_worker")
+MAX_ERROR_CHARS = 4000  # the server refuses longer error messages
+
+
+class TokenRejected(Exception):
+    """The server refused this worker's token: revoked, rotated or disabled."""
+
+
+class Agent:
+    def __init__(self, settings: Settings, transport: httpx.BaseTransport | None = None):
+        unknown = sorted(set(settings.capability_list) - HANDLERS.keys())
+        if unknown:
+            raise ValueError(f"no handler for capabilities: {', '.join(unknown)}")
+        if not settings.capability_list:
+            raise ValueError("configure at least one capability")
+        self.settings = settings
+        self.capabilities = settings.capability_list
+        self.stop = threading.Event()  # set: claim nothing new, exit after the current task
+        self._exited = threading.Event()  # set: the main loop is done; heartbeats may stop
+        self._current: int | None = None  # id of the task running now
+        # Two clients: the heartbeat thread never waits behind a long task download.
+        self._http, self._hb_http = (
+            httpx.Client(
+                base_url=settings.server_url,
+                headers={"Authorization": f"Bearer {settings.token.get_secret_value()}"},
+                timeout=settings.timeout_seconds,
+                transport=transport,
+            )
+            for _ in range(2)
+        )
+
+    def _post(self, client: httpx.Client, path: str, body: dict[str, Any]) -> httpx.Response:
+        r = client.post(path, json=body)
+        if r.status_code == 401:
+            raise TokenRejected(r.text)
+        return r
+
+    # --- heartbeat -------------------------------------------------------------------------
+
+    def heartbeat(self) -> str:
+        """Report liveness and load; extend the lease of the running task. Returns our state."""
+        running = [self._current] if self._current is not None else []
+        body = {"capabilities": self.capabilities, "metrics": metrics.collect(), "running": running}
+        r = self._post(self._hb_http, "/api/worker/heartbeat", body)
+        r.raise_for_status()
+        return r.json()["state"]
+
+    def _heartbeat_loop(self) -> None:
+        # Keeps beating after stop is set, so the task being finished keeps its lease.
+        while not self._exited.wait(self.settings.heartbeat_seconds):
+            try:
+                self.heartbeat()
+            except TokenRejected:
+                log.error("Server rejected the worker token; stopping.")
+                self.stop.set()
+            except httpx.HTTPError as e:
+                log.warning("Heartbeat failed (will retry): %s", e)
+
+    # --- tasks -----------------------------------------------------------------------------
+
+    def run_once(self) -> bool:
+        """Claim and run one task. Returns False when there was nothing to do."""
+        r = self._post(self._http, "/api/worker/tasks/claim", {"capabilities": self.capabilities})
+        if r.status_code == 204:
+            return False
+        r.raise_for_status()
+        self._execute(r.json())
+        return True
+
+    def _execute(self, task: dict[str, Any]) -> None:
+        task_id = task["id"]
+        log.info("Task %s (%s) started, attempt %s", task_id, task["type"], task["attempts"])
+        ctx = TaskContext(task_id=task_id, fetch_file=lambda: self._fetch_file(task_id))
+        self._current = task_id
+        try:
+            result = HANDLERS[task["type"]](task["payload"], ctx)
+        except PermanentError as e:
+            self._report(task_id, "fail", {"error": _clip(e), "retryable": False})
+        except KeyboardInterrupt:
+            # Second Ctrl+C: give the task back now instead of waiting for the lease to expire.
+            self._report(task_id, "fail", {"error": "worker stopped", "retryable": True})
+            raise
+        except Exception as e:  # any other failure may be transient: let another try run it
+            log.exception("Task %s failed", task_id)
+            self._report(task_id, "fail", {"error": _clip(e), "retryable": True})
+        else:
+            self._report(task_id, "complete", {"result": result})
+        finally:
+            self._current = None
+
+    def _fetch_file(self, task_id: int) -> bytes:
+        r = self._http.get(f"/api/worker/tasks/{task_id}/file")
+        if r.status_code == 404:
+            raise PermanentError("the server has no file for this task")
+        r.raise_for_status()
+        return r.content
+
+    def _report(self, task_id: int, outcome: str, body: dict[str, Any]) -> None:
+        r = self._post(self._http, f"/api/worker/tasks/{task_id}/{outcome}", body)
+        if r.status_code == 409:
+            log.warning("Task %s: lease lost before reporting; the server requeued it", task_id)
+            return
+        r.raise_for_status()
+        log.info("Task %s %s", task_id, "done" if outcome == "complete" else "failed")
+
+    # --- main loop -------------------------------------------------------------------------
+
+    def run(self) -> None:
+        """Run until stop is set. Raises TokenRejected if the token is refused at start."""
+        log.info("State: %s. Capabilities: %s", self.heartbeat(), ", ".join(self.capabilities))
+        threading.Thread(target=self._heartbeat_loop, name="heartbeat", daemon=True).start()
+        try:
+            while not self.stop.is_set():
+                try:
+                    worked = self.run_once()
+                except TokenRejected:
+                    log.error("Server rejected the worker token; stopping.")
+                    break
+                except httpx.HTTPError as e:
+                    log.warning("Server unreachable (will retry): %s", e)
+                    worked = False
+                if not worked:
+                    self.stop.wait(self.settings.poll_seconds)
+        finally:
+            self._exited.set()
+        log.info("Worker stopped.")
+
+    def close(self) -> None:
+        self._http.close()
+        self._hb_http.close()
+
+
+def _clip(error: BaseException) -> str:
+    return (str(error) or type(error).__name__)[:MAX_ERROR_CHARS]

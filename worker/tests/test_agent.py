@@ -1,0 +1,137 @@
+import json
+
+import httpx
+import pytest
+from conftest import make_pdf
+
+from filemind_worker import capabilities, metrics
+from filemind_worker.agent import Agent, TokenRejected
+from filemind_worker.config import Settings
+
+
+class FakeServer:
+    """Just enough of the Main Server's worker API, as an httpx transport."""
+
+    def __init__(self, tasks=(), files=None, token="fmw_good"):
+        self.tasks = list(tasks)
+        self.files = files or {}
+        self.token = token
+        self.reports: list[tuple[int, str, dict]] = []
+        self.heartbeats: list[dict] = []
+        self.conflict_on_report = False
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        if request.headers.get("Authorization") != f"Bearer {self.token}":
+            return httpx.Response(401, json={"detail": "Invalid worker token"})
+        path = request.url.path
+        body = json.loads(request.content) if request.content else {}
+        if path == "/api/worker/heartbeat":
+            self.heartbeats.append(body)
+            return httpx.Response(200, json={"state": "active", "lease_seconds": 60})
+        if path == "/api/worker/tasks/claim":
+            return (
+                httpx.Response(200, json=self.tasks.pop(0)) if self.tasks else httpx.Response(204)
+            )
+        if path.endswith("/file"):
+            task_id = int(path.split("/")[-2])
+            if task_id not in self.files:
+                return httpx.Response(404)
+            return httpx.Response(200, content=self.files[task_id])
+        task_id, outcome = int(path.split("/")[-2]), path.split("/")[-1]
+        if self.conflict_on_report:
+            return httpx.Response(409)
+        self.reports.append((task_id, outcome, body))
+        return httpx.Response(204)
+
+
+def task(task_id: int, type_: str = "EXTRACT", payload: dict | None = None) -> dict:
+    return {"id": task_id, "type": type_, "attempts": 1, "payload": payload or {}}
+
+
+def make_agent(server: FakeServer, token: str = "fmw_good", caps: str = "EXTRACT") -> Agent:
+    settings = Settings(server_url="http://server", token=token, capabilities=caps)
+    return Agent(settings, transport=httpx.MockTransport(server))
+
+
+def test_idle_when_queue_is_empty():
+    assert make_agent(FakeServer()).run_once() is False
+
+
+def test_extract_task_runs_and_completes():
+    pdf = make_pdf(["Hello from the worker agent"])
+    server = FakeServer([task(7, payload={"filename": "a.pdf"})], files={7: pdf})
+    assert make_agent(server).run_once() is True
+    [(task_id, outcome, body)] = server.reports
+    assert (task_id, outcome) == (7, "complete")
+    assert "Hello from the worker agent" in body["result"]["pages"][0]["text"]
+
+
+def test_bad_input_fails_without_retry():
+    server = FakeServer([task(8, payload={"filename": "x.exe"})], files={8: b"MZ"})
+    make_agent(server).run_once()
+    [(_, outcome, body)] = server.reports
+    assert outcome == "fail"
+    assert body["retryable"] is False
+    assert "unsupported file type" in body["error"]
+
+
+def test_missing_file_fails_without_retry():
+    server = FakeServer([task(9, payload={"filename": "a.pdf"})])
+    make_agent(server).run_once()
+    assert server.reports[0][2]["retryable"] is False
+
+
+def test_unexpected_error_is_retryable(monkeypatch):
+    def explode(payload, ctx):
+        raise RuntimeError("GPU fell off the bus")
+
+    monkeypatch.setitem(capabilities.HANDLERS, "BOOM", explode)
+    server = FakeServer([task(10, "BOOM")])
+    make_agent(server, caps="BOOM").run_once()
+    [(_, outcome, body)] = server.reports
+    assert (outcome, body) == ("fail", {"error": "GPU fell off the bus", "retryable": True})
+
+
+def test_lost_lease_on_report_is_not_an_error():
+    server = FakeServer([task(11, payload={"filename": "n.txt"})], files={11: b"hi"})
+    server.conflict_on_report = True
+    assert make_agent(server).run_once() is True
+
+
+def test_rejected_token_raises():
+    with pytest.raises(TokenRejected):
+        make_agent(FakeServer(), token="fmw_revoked").heartbeat()
+
+
+def test_heartbeat_reports_capabilities_metrics_and_running_task():
+    server = FakeServer()
+    agent = make_agent(server)
+    agent._current = 42
+    assert agent.heartbeat() == "active"
+    [body] = server.heartbeats
+    assert body["capabilities"] == ["EXTRACT"]
+    assert body["running"] == [42]
+    assert {"cpu_percent", "ram_total_mb", "ram_available_mb", "gpus", "os"} <= body[
+        "metrics"
+    ].keys()
+
+
+def test_unknown_capability_is_refused_at_start():
+    with pytest.raises(ValueError, match="no handler for capabilities: OCR"):
+        make_agent(FakeServer(), caps="EXTRACT,OCR")
+
+
+def test_run_stops_when_asked():
+    server = FakeServer()
+    agent = make_agent(server)
+    agent.settings.poll_seconds = 0.01
+    agent.stop.set()
+    agent.run()  # returns at once: one heartbeat, no claims
+    assert len(server.heartbeats) == 1
+
+
+def test_metrics_without_gpu_still_report_cpu_and_ram(monkeypatch):
+    monkeypatch.setattr(metrics, "gpus", lambda: [])
+    m = metrics.collect()
+    assert m["ram_total_mb"] > 0
+    assert m["gpus"] == []

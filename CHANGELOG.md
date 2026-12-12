@@ -5,6 +5,36 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-12
+
+### Added
+- Migration 0004. Chunks gain:
+  - an `embedding vector(768)` column with an HNSW cosine index
+  - `embedding_model`, the name of the model that made the vector
+  - a generated English `tsvector` column with a GIN index
+- Embeddings in the ingestion pipeline:
+  - Chunking queues one EMBED task per 32 chunks (`FILEMIND_EMBED_BATCH_SIZE`), so several workers embed one document at once.
+  - A document is `ready`, and keyword-searchable, as soon as it is chunked. Embeddings fill in afterwards.
+  - Bad or failed batches are noted on the document.
+  - At startup the server queues EMBED for chunks that lack a vector from the configured model: documents from before 0.6, failed batches, or a model change.
+- Search: `POST /api/search` (`query`, `top_k` up to 20).
+  - Hybrid retrieval: pgvector cosine search plus English full-text search (stemmed, any word), fused with reciprocal rank fusion (k = 60).
+  - The question is embedded by a worker as a priority-0 task.
+  - Search falls back to keywords when no EMBED worker is online, or when none answers within `FILEMIND_QUERY_EMBED_TIMEOUT_SECONDS` (default 5).
+  - Each hit carries the file name, page range, text, score, and its semantic and keyword ranks.
+- Worker EMBED capability through a local Ollama (`FILEMIND_WORKER_OLLAMA_URL`; model `nomic-embed-text` with its `search_document:` / `search_query:` prefixes).
+  - At startup the worker checks that Ollama is up and has the model, and names the `ollama pull` that fixes it.
+  - It then loads the model and keeps it loaded.
+- `GET /api/worker/tasks/{id}/chunks`: the holder of an EMBED task reads the text of its chunks.
+- The worker's idle poll interval drops from 2 s to 1 s.
+
+### Security
+- Both searches filter on the asking user's ready documents inside the SQL. HNSW iterative scans stop that filter from starving the vector results.
+- EMBED payloads carry chunk ids, not text. After a search, the question text and its vector are removed from the task, including when a worker answers after the search gave up.
+
+### Verified
+- End to end with 2 real workers and Ollama on the RTX 3050 PC. Three documents were embedded by both workers. Four questions ran in hybrid mode, each with the right document first. "how much holiday do I get" found the HR handbook by meaning alone.
+
 ## [0.5.0] - 2026-12-12
 
 ### Added

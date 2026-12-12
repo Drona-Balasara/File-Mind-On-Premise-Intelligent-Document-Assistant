@@ -143,6 +143,10 @@
   outline: none;
 }
 
+.main-wide {
+  width: 100%;
+}
+
 @media (max-width: 760px) {
   .topbar {
     grid-template-columns: 1fr;

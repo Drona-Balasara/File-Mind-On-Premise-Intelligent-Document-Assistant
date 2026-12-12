@@ -38,7 +38,7 @@ export function History() {
                 {q.status === 'failed' ? (
                   <p className="error">{q.error ?? 'This question failed.'}</p>
                 ) : q.status === 'done' ? (
-                  <Answer id={q.id} answer={q.answer} sources={q.sources} />
+                  <Answer id={q.id} question={q.question} answer={q.answer} sources={q.sources} done />
                 ) : (
                   <p className="muted">Still being answered. Open History again in a moment.</p>
                 )}

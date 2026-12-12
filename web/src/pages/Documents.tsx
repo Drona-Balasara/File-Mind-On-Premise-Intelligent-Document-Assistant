@@ -1,4 +1,5 @@
 import { type DragEvent, useCallback, useEffect, useRef, useState } from 'react'
+import { Link } from 'react-router'
 import { type Doc, deleteDocument, listDocuments, uploadDocument } from '../api'
 import { Button, Island, Sketch } from '../ui/sketch'
 import './documents.css'
@@ -162,6 +163,9 @@ export function Documents() {
                   {d.status === 'failed' && d.error && <span className="doc-error">{d.error}</span>}
                 </div>
                 <span className={`pill pill-${d.status}`}>{STATUS_LABEL[d.status]}</span>
+                <Link className="doc-board hand" to={`/app/documents/${d.id}/board`} aria-label={`Board for ${d.filename}`}>
+                  Board
+                </Link>
                 <Button
                   seed={`delete-${d.id}`}
                   variant="quiet"

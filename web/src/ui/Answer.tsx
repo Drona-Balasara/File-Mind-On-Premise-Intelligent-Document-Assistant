@@ -1,5 +1,8 @@
 import type { ReactNode } from 'react'
+import { useNavigate } from 'react-router'
 import type { Source } from '../api'
+import type { SketchNote } from '../pages/Board'
+import { Button } from './sketch'
 import './answer.css'
 
 const CITATION = /\[(\d+(?:\s*,\s*\d+)*)\]/g
@@ -34,8 +37,17 @@ function pages(s: Source): string {
   return s.page_start === s.page_end ? `page ${s.page_start}` : `pages ${s.page_start}–${s.page_end}`
 }
 
-export function Answer({ id, answer, sources }: { id: string; answer: string; sources: Source[] }) {
+type AnswerProps = { id: string; question: string; answer: string; sources: Source[]; done: boolean }
+
+export function Answer({ id, question, answer, sources, done }: AnswerProps) {
+  const navigate = useNavigate()
   const known = new Set(sources.map((s) => s.n))
+  // The board of the document the answer leans on most: its first cited source.
+  const target = (sources.find((s) => s.cited) ?? sources[0])?.document_id
+  const sketch = () => {
+    const note: SketchNote = { question, answer }
+    navigate(`/app/documents/${target}/board`, { state: { note } })
+  }
   return (
     <>
       <div className="answer-text">{withCitations(answer, id, known)}</div>
@@ -51,6 +63,11 @@ export function Answer({ id, answer, sources }: { id: string; answer: string; so
             ))}
           </ol>
         </details>
+      )}
+      {done && target && (
+        <Button seed={`sketch-${id}`} className="sketch-answer" onClick={sketch}>
+          Sketch this answer
+        </Button>
       )}
     </>
   )

@@ -86,3 +86,7 @@
   background: var(--bad);
   white-space: normal;
 }
+
+.doc-board {
+  font-size: 1.05rem;
+}

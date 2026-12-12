@@ -42,3 +42,7 @@
 .sources li:target {
   background: var(--primary-pale);
 }
+
+.sketch-answer {
+  margin-top: var(--space-4);
+}

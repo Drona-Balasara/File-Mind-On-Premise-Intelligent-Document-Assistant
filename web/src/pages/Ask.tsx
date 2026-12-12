@@ -93,7 +93,15 @@ export function Ask() {
           {state.phase === 'asking' && !answer && (
             <p className="muted hand thinking">Reading your documents and thinking…</p>
           )}
-          {answer && <Answer id="current" answer={answer} sources={sources ?? []} />}
+          {answer && (
+            <Answer
+              id="current"
+              question={question}
+              answer={answer}
+              sources={sources ?? []}
+              done={state.phase === 'done'}
+            />
+          )}
           {state.phase === 'failed' && (
             <p role="alert" className="error">
               {state.message}

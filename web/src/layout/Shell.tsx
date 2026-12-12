@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { NavLink, Outlet, useNavigate } from 'react-router'
+import { NavLink, Outlet, useLocation, useNavigate } from 'react-router'
 import { useAuth } from '../auth'
 import { Logo } from '../ui/Logo'
 import { Button, Island, Sketch } from '../ui/sketch'
@@ -21,12 +21,14 @@ function typing(target: EventTarget | null): boolean {
 export function Shell() {
   const { user, signOut } = useAuth()
   const navigate = useNavigate()
+  const onBoard = useLocation().pathname.endsWith('/board')
   const [hint, setHint] = useState(() => !localStorage.getItem(HINT_KEY))
 
   // Tool shortcuts, as on a whiteboard toolbar: 1, 2, 3 (never while typing).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey || typing(e.target)) return
+      if (window.location.pathname.endsWith('/board')) return // Excalidraw's own tool keys
       const tool = TOOLS.find((t) => t.key === e.key)
       if (tool) {
         e.preventDefault()
@@ -75,7 +77,7 @@ export function Shell() {
           </Button>
         </Island>
       </header>
-      {hint && (
+      {hint && !onBoard && (
         <aside className="hint" aria-label="Getting started">
           <svg className="hint-arrow" viewBox="0 0 60 50" aria-hidden="true" focusable="false">
             <path d="M48 46 C40 30 28 18 10 8 M10 8 L22 8 M10 8 L14 19" />
@@ -90,7 +92,7 @@ export function Shell() {
           </Button>
         </aside>
       )}
-      <main id="main" className="main" tabIndex={-1}>
+      <main id="main" className={onBoard ? 'main main-wide' : 'main'} tabIndex={-1}>
         <Outlet />
       </main>
     </div>

@@ -1,0 +1,29 @@
+/* The board takes the whole space under the toolbar: it is a canvas, not a page. */
+.board {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  height: calc(100vh - 7.5rem);
+  min-height: 28rem;
+}
+
+.board-title {
+  margin: 0;
+  font-size: 1.3rem;
+  overflow-wrap: anywhere;
+}
+
+.board-bar {
+  font-family: var(--font-hand);
+}
+
+.board-bar [role='status'] {
+  margin-left: auto;
+}
+
+.board-canvas {
+  flex: 1;
+  border: 2px solid var(--ink);
+  border-radius: 8px;
+  overflow: hidden;
+}

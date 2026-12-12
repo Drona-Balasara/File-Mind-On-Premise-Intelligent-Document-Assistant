@@ -1,3 +1,4 @@
+import { lazy, Suspense } from 'react'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router'
 import { AuthProvider, useAuth } from './auth'
 import { Shell } from './layout/Shell'
@@ -5,6 +6,8 @@ import { Ask } from './pages/Ask'
 import { Documents } from './pages/Documents'
 import { History } from './pages/History'
 import { Login } from './pages/Login'
+
+const Board = lazy(() => import('./pages/Board'))
 
 function RequireUser() {
   const { user } = useAuth()
@@ -21,6 +24,14 @@ export default function App() {
           <Route path="/app" element={<RequireUser />}>
             <Route index element={<Navigate to="documents" replace />} />
             <Route path="documents" element={<Documents />} />
+            <Route
+              path="documents/:id/board"
+              element={
+                <Suspense fallback={<p className="muted hand">Opening the board…</p>}>
+                  <Board />
+                </Suspense>
+              }
+            />
             <Route path="ask" element={<Ask />} />
             <Route path="history" element={<History />} />
           </Route>

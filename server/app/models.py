@@ -262,3 +262,16 @@ class Query(Base):
     )
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
     finished_at: Mapped[datetime | None]
+
+
+class Board(Base):
+    """A document's whiteboard: the Excalidraw scene its owner sketched. One per document."""
+
+    __tablename__ = "boards"
+
+    document_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("documents.id", ondelete="CASCADE"), primary_key=True
+    )
+    # {"elements": [...]}: Excalidraw elements, drawn by the owner's browser only.
+    scene: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    updated_at: Mapped[datetime] = mapped_column(server_default=func.now())

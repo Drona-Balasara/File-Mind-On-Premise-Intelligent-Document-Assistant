@@ -171,3 +171,13 @@ class QueryOut(BaseModel):
 
 class ProgressIn(BaseModel):
     answer: str = Field(max_length=200_000)  # the whole answer so far, not a delta
+
+
+class Scene(BaseModel):
+    """An Excalidraw scene: its elements only. Images are off, so there are no files."""
+
+    elements: list[dict[str, Any]] = Field(max_length=20_000)
+
+
+class BoardOut(Scene):
+    updated_at: datetime | None

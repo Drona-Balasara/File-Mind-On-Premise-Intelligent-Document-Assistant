@@ -4,7 +4,11 @@ version = "0.1.0"
 requires-python = ">=3.12"
 dependencies = [
     "httpx>=0.29.0",
+    "nvidia-ml-py>=13.620.70",
+    "psutil>=7.2.2",
     "pydantic-settings>=2.16.4",
+    "pypdfium2>=5.15.2",
+    "python-docx>=1.2.0",
 ]
 
 [dependency-groups]
@@ -20,6 +24,9 @@ target-version = "py312"
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP", "S", "ASYNC"]
 ignore = ["S101"]  # asserts are fine in tests
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S105", "S106", "S107"]  # test fixtures use literal tokens
 
 [tool.pytest.ini_options]
 pythonpath = ["."]

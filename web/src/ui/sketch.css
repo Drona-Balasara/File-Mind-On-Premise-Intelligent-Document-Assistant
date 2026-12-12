@@ -1,0 +1,98 @@
+.sketch {
+  position: relative;
+  color: var(--ink);
+}
+
+.sketch-border {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  overflow: visible;
+}
+
+/* Content sits above the border so text is never under a stroke. */
+.sketch > :not(.sketch-border) {
+  position: relative;
+}
+
+.island {
+  background: var(--island);
+  border-radius: 6px;
+  padding: var(--space-6);
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-height: 2.5rem;
+  padding: var(--space-2) var(--space-4);
+  border: 0;
+  border-radius: 6px;
+  background: var(--island);
+  cursor: pointer;
+  font-size: 1.05rem;
+  line-height: 1;
+}
+
+.btn:hover:not(:disabled) {
+  background: var(--primary-pale);
+}
+
+.btn-primary {
+  background: var(--primary);
+  color: var(--primary-ink);
+}
+
+.btn-primary:hover:not(:disabled) {
+  background: var(--primary);
+  filter: brightness(1.08);
+}
+
+.btn-quiet {
+  background: transparent;
+}
+
+.btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.field {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.field label {
+  font-size: 1.05rem;
+}
+
+.field-box {
+  border-radius: 6px;
+  background: var(--island);
+}
+
+.field-box input,
+.field-box textarea {
+  display: block;
+  width: 100%;
+  border: 0;
+  background: transparent;
+  padding: var(--space-3);
+  font-family: var(--font-text);
+  /* The sketched box is the visual border; the ring shows focus on the box itself. */
+  outline: none;
+}
+
+.field-box textarea {
+  resize: vertical;
+  min-height: 5.5rem;
+}
+
+.field-box:focus-within {
+  outline: 3px solid var(--focus);
+  outline-offset: 3px;
+}

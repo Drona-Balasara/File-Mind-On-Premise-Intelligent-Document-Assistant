@@ -2,7 +2,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Annotated
 
 from fastapi import APIRouter, Cookie, HTTPException, Request, Response, status
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from app.api.deps import CurrentUser, SettingsDep
@@ -15,7 +15,7 @@ from app.core.security import (
     verify_password,
 )
 from app.db import SessionDep
-from app.models import RefreshToken, User
+from app.models import AuditLog, RefreshToken, User
 from app.schemas import LoginIn, TokenOut, UserOut
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
@@ -24,6 +24,13 @@ COOKIE = "filemind_refresh"
 COOKIE_PATH = "/api/auth"  # the browser sends the refresh cookie to auth endpoints only
 
 RefreshCookie = Annotated[str | None, Cookie(alias=COOKIE)]
+
+# A rotated token seen again this soon is a concurrent refresh (two tabs), not theft.
+REUSE_GRACE = timedelta(seconds=10)
+# Failed logins counted from the audit log, so the limit needs no extra store.
+LOGIN_WINDOW = timedelta(minutes=15)
+MAX_FAILS_PER_EMAIL = 10
+MAX_FAILS_PER_IP = 50
 
 
 def _unauthorized(detail: str) -> HTTPException:
@@ -64,6 +71,17 @@ def _find_refresh(session: Session, raw: str | None) -> RefreshToken | None:
     return session.scalar(query.with_for_update())
 
 
+def _login_throttled(session: Session, email: str, ip: str | None) -> bool:
+    fails = AuditLog.action == "auth.login_failed"
+    by_email, by_ip = session.execute(
+        select(
+            func.count().filter(AuditLog.target == email),
+            func.count().filter(AuditLog.ip == ip),
+        ).where(fails, AuditLog.at > datetime.now(UTC) - LOGIN_WINDOW)
+    ).one()
+    return by_email >= MAX_FAILS_PER_EMAIL or by_ip >= MAX_FAILS_PER_IP
+
+
 @router.post("/login")
 def login(
     body: LoginIn,
@@ -71,8 +89,17 @@ def login(
     response: Response,
     session: SessionDep,
     settings: SettingsDep,
+    raw: RefreshCookie = None,
 ) -> TokenOut:
     email = body.email.strip().lower()
+    ip = request.client.host if request.client else None
+    if _login_throttled(session, email, ip):
+        # Not audited: throttled attempts must not keep growing the append-only log.
+        raise HTTPException(
+            status.HTTP_429_TOO_MANY_REQUESTS,
+            "Too many failed logins. Try again later.",
+            headers={"Retry-After": str(int(LOGIN_WINDOW.total_seconds()))},
+        )
     user = session.scalar(select(User).where(User.email == email))
     if not verify_password(user.password_hash if user else None, body.password) or not (
         user and user.is_active
@@ -81,6 +108,9 @@ def login(
         session.commit()
         raise _unauthorized("Invalid email or password")
 
+    old = _find_refresh(session, raw)
+    if old is not None and old.revoked_at is None:
+        old.revoked_at = datetime.now(UTC)  # a new login replaces the browser's old session
     tokens = _issue_tokens(session, response, settings, user)
     record(session, "auth.login", request=request, actor_id=user.id)
     session.commit()
@@ -100,6 +130,8 @@ def refresh(
         raise _unauthorized("Invalid refresh token")
 
     now = datetime.now(UTC)
+    if token.revoked_at is not None and now - token.revoked_at < REUSE_GRACE:
+        raise _unauthorized("Invalid refresh token")
     if token.revoked_at is not None:
         # A rotated token came back: assume it was stolen and end every session of this user.
         session.execute(

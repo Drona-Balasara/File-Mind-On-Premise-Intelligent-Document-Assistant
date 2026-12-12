@@ -5,7 +5,7 @@ from datetime import UTC, datetime, timedelta
 
 import jwt
 from argon2 import PasswordHasher
-from argon2.exceptions import VerificationError
+from argon2.exceptions import InvalidHashError, VerificationError
 
 _hasher = PasswordHasher()  # argon2id, RFC 9106 low-memory profile
 # Verified against when the email is unknown, so login timing does not reveal which emails exist.
@@ -20,7 +20,7 @@ def hash_password(password: str) -> str:
 def verify_password(password_hash: str | None, password: str) -> bool:
     try:
         _hasher.verify(password_hash or _DUMMY_HASH, password)
-    except VerificationError:
+    except (VerificationError, InvalidHashError):  # wrong password, or a disabled/foreign hash
         return False
     return password_hash is not None
 

@@ -1,10 +1,11 @@
 import uuid
+from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 
-from app.api.auth import COOKIE
-from app.core.security import create_access_token
-from app.models import AuditLog
+from app.api.auth import COOKIE, MAX_FAILS_PER_EMAIL
+from app.core.security import create_access_token, hash_token
+from app.models import AuditLog, RefreshToken
 
 ME = "/api/auth/me"
 
@@ -87,6 +88,13 @@ def test_reused_refresh_token_revokes_the_whole_family(client, make_user, login,
     stolen = client.cookies.get(COOKIE)
     assert client.post("/api/auth/refresh").status_code == 200
     current = client.cookies.get(COOKIE)
+    # Move the rotation past the concurrent-refresh grace window.
+    db.execute(
+        update(RefreshToken)
+        .where(RefreshToken.token_hash == hash_token(stolen))
+        .values(revoked_at=datetime.now(UTC) - timedelta(minutes=1))
+    )
+    db.commit()
 
     r = client.post("/api/auth/refresh", headers=with_cookie(client, stolen))
     assert r.status_code == 401
@@ -111,3 +119,44 @@ def test_logout_revokes_refresh_token(client, make_user, login, db):
 def test_refresh_without_cookie_is_401(client):
     assert client.post("/api/auth/refresh").status_code == 401
     assert client.post("/api/auth/logout").status_code == 204
+
+
+def test_concurrent_refresh_does_not_log_the_user_out(client, make_user, login, db):
+    make_user("ana@corp.lan")
+    login("ana@corp.lan")
+    first = client.cookies.get(COOKIE)
+    assert client.post("/api/auth/refresh").status_code == 200
+    second = client.cookies.get(COOKIE)
+
+    # A second tab sends the just-rotated token: refused, but nothing else is revoked.
+    assert client.post("/api/auth/refresh", headers=with_cookie(client, first)).status_code == 401
+    assert client.post("/api/auth/refresh", headers=with_cookie(client, second)).status_code == 200
+    assert "auth.refresh_reuse" not in actions(db)
+
+
+def test_login_again_revokes_the_previous_refresh_token(client, make_user, login):
+    make_user("ana@corp.lan")
+    login("ana@corp.lan")
+    old = client.cookies.get(COOKIE)
+    login("ana@corp.lan")  # the client jar still sends the old cookie
+    assert client.post("/api/auth/refresh", headers=with_cookie(client, old)).status_code == 401
+
+
+def test_repeated_failures_throttle_login(client, make_user, db):
+    make_user("ana@corp.lan")
+    bad = {"email": "ana@corp.lan", "password": "wrong password"}
+    for _ in range(MAX_FAILS_PER_EMAIL):
+        assert client.post("/api/auth/login", json=bad).status_code == 401
+    good = {**bad, "password": "correct horse battery"}
+    r = client.post("/api/auth/login", json=good)
+    assert r.status_code == 429
+    assert r.headers["Retry-After"] == "900"
+    assert actions(db).count("auth.login_failed") == MAX_FAILS_PER_EMAIL
+
+
+def test_unusable_password_hash_is_a_normal_401(client, make_user, db):
+    user = make_user("ana@corp.lan")
+    user.password_hash = "!"  # e.g. a disabled password
+    db.commit()
+    r = client.post("/api/auth/login", json={"email": "ana@corp.lan", "password": "anything"})
+    assert r.status_code == 401

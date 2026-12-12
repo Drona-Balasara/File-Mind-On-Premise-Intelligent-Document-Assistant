@@ -55,6 +55,7 @@ FILEMIND_TEST_DATABASE_URL=postgresql+psycopg://filemind:<password>@127.0.0.1:54
 
 # Worker (one per PC; Windows or macOS)
 # An admin registers the worker first: POST /api/admin/workers returns its token once.
+# OCR needs Tesseract: the UB Mannheim installer on Windows, `brew install tesseract` on macOS.
 cd worker && uv sync
 cp .env.example .env                    # then set the server URL, token and capabilities
 uv run python -m filemind_worker        # Ctrl+C once: finish the task; twice: stop now

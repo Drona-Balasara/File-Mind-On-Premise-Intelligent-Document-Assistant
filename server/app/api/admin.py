@@ -11,7 +11,7 @@ from app.api.deps import AdminUser, require_admin
 from app.audit import record
 from app.core.security import hash_password, new_token
 from app.db import SessionDep
-from app.models import Task, TaskStatus, User, Worker
+from app.models import Task, TaskStatus, User, Worker, WorkerState
 from app.schemas import (
     TaskOut,
     UserCreate,
@@ -102,6 +102,8 @@ def set_worker_state(
     """active, draining (no new tasks), or disabled (token refused; its leases run out)."""
     worker = _get_or_404(session, Worker, worker_id)
     old, worker.state = worker.state, body.state
+    if body.state == WorkerState.DISABLED:
+        queue.release_worker(session, worker)  # don't wait for its leases to run out
     record(
         session,
         "worker.state",

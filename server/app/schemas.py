@@ -86,6 +86,8 @@ class ClaimIn(BaseModel):
 
 class HeartbeatIn(BaseModel):
     capabilities: list[Capability] = Field(default_factory=list)
+    # Ids of the tasks the worker is running now. Only these leases are extended.
+    running: list[int] = Field(default_factory=list, max_length=1000)
     # CPU, RAM, VRAM, running jobs... free-form so workers on any OS can report what they have.
     metrics: dict[str, Any] = Field(default_factory=dict)
 

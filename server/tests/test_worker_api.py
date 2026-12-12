@@ -138,6 +138,12 @@ def test_drain_disable_and_token_rotation(client, db, admin, new_worker):
     assert client.post("/api/worker/heartbeat", json={}, headers=auth).json()["state"] == "draining"
     assert client.post(CLAIM, json=OCR_ONLY, headers=auth).status_code == 204
 
+    client.patch(state, json={"state": "active"}, headers=admin)
+    task_id = client.post(CLAIM, json=OCR_ONLY, headers=auth).json()["id"]
+    hb = client.post("/api/worker/heartbeat", json={"running": [task_id]}, headers=auth)
+    assert hb.status_code == 200
+
+    # Disabling refuses the token and puts its running task straight back in the queue.
     assert client.patch(state, json={"state": "disabled"}, headers=admin).status_code == 200
     assert client.post("/api/worker/heartbeat", json={}, headers=auth).status_code == 401
 

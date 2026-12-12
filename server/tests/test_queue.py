@@ -76,18 +76,44 @@ def test_expired_lease_requeues_then_dead_letters(db, make_worker):
     assert task.finished_at is not None
 
 
-def test_heartbeat_extends_leases(db, make_worker):
+def test_heartbeat_extends_only_the_tasks_the_worker_reports(db, make_worker):
     w = make_worker("w1")
     queue.enqueue(db, Capability.OCR)
+    queue.enqueue(db, Capability.OCR)
     db.commit()
-    task = queue.claim_next(db, w, ALL, timedelta(seconds=1))
-    first = task.lease_until
+    reported = queue.claim_next(db, w, ALL, timedelta(seconds=30))
+    forgotten = queue.claim_next(db, w, ALL, timedelta(seconds=30))
+    before = forgotten.lease_until
 
-    queue.heartbeat(db, w, {"cpu": 12}, LEASE)
-    db.refresh(task)
-    assert task.lease_until > first
+    queue.heartbeat(db, w, {"cpu": 12}, LEASE, running=[reported.id])
+    db.refresh(reported)
+    db.refresh(forgotten)
+    assert reported.lease_until > before + timedelta(seconds=20)
+    assert forgotten.lease_until == before
     assert w.metrics == {"cpu": 12}
     assert w.last_heartbeat is not None
+
+
+def test_any_heartbeat_requeues_expired_tasks(db, make_worker):
+    gone, alive = make_worker("w1"), make_worker("w2")
+    task = queue.enqueue(db, Capability.OCR)
+    db.commit()
+    queue.claim_next(db, gone, ALL, timedelta(seconds=-1))  # lease already over
+    db.commit()
+
+    queue.heartbeat(db, alive, {}, LEASE)
+    db.refresh(task)
+    assert (task.status, task.worker_id) == (TaskStatus.QUEUED, None)
+
+
+def test_release_worker_requeues_its_tasks(db, make_worker):
+    w = make_worker("w1")
+    task = queue.enqueue(db, Capability.OCR)
+    db.commit()
+    queue.claim_next(db, w, ALL, LEASE)
+    assert queue.release_worker(db, w) == 1
+    db.refresh(task)
+    assert (task.status, task.error) == (TaskStatus.QUEUED, "worker disabled")
 
 
 def test_fail_retries_until_attempts_run_out(db, make_worker):

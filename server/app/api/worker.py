@@ -30,7 +30,8 @@ def heartbeat(
 ) -> HeartbeatOut:
     if body.capabilities:
         worker.capabilities = list(body.capabilities)
-    queue.heartbeat(session, worker, body.metrics, timedelta(seconds=settings.task_lease_seconds))
+    lease = timedelta(seconds=settings.task_lease_seconds)
+    queue.heartbeat(session, worker, body.metrics, lease, body.running)
     session.commit()
     return HeartbeatOut(state=worker.state, lease_seconds=settings.task_lease_seconds)
 

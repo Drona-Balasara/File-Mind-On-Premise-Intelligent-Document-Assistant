@@ -7,7 +7,7 @@ from collections.abc import Iterable
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import case, select, update
+from sqlalchemy import ColumnElement, case, select, update
 from sqlalchemy.orm import Session
 
 from app.models import Capability, Task, TaskStatus, Worker, WorkerState
@@ -31,22 +31,50 @@ def enqueue(
     return task
 
 
-def requeue_expired(session: Session, now: datetime | None = None) -> int:
-    """Put tasks whose lease ran out back in the queue, or mark them dead when out of attempts."""
-    now = now or datetime.now(UTC)
+def _lock_running(session: Session, *where: ColumnElement[bool]) -> list[int]:
+    """Lock matching running tasks in id order, skipping rows another transaction holds.
+
+    Every bulk change to running tasks goes through here. Locking in one order and never
+    waiting (SKIP LOCKED) means claims, heartbeats and admin actions cannot deadlock.
+    """
+    query = (
+        select(Task.id)
+        .where(Task.status == TaskStatus.RUNNING, *where)
+        .order_by(Task.id)
+        .with_for_update(skip_locked=True)
+    )
+    return list(session.scalars(query))
+
+
+def _requeue(session: Session, ids: list[int], now: datetime, error: str) -> int:
+    """Put tasks back in the queue, or mark them dead when they are out of attempts."""
+    if not ids:
+        return 0
     out_of_attempts = Task.attempts >= Task.max_attempts
-    result = session.execute(
+    session.execute(
         update(Task)
-        .where(Task.status == TaskStatus.RUNNING, Task.lease_until < now)
+        .where(Task.id.in_(ids))
         .values(
             status=case((out_of_attempts, TaskStatus.DEAD.value), else_=TaskStatus.QUEUED.value),
             finished_at=case((out_of_attempts, now), else_=None),
             worker_id=None,
             lease_until=None,
-            error="lease expired",
+            error=error,
         )
     )
-    return result.rowcount
+    return len(ids)
+
+
+def requeue_expired(session: Session, now: datetime | None = None) -> int:
+    """Requeue every task whose lease ran out. Runs on each claim and heartbeat."""
+    now = now or datetime.now(UTC)
+    return _requeue(session, _lock_running(session, Task.lease_until < now), now, "lease expired")
+
+
+def release_worker(session: Session, worker: Worker) -> int:
+    """Requeue everything a worker is running, e.g. when an admin disables it."""
+    ids = _lock_running(session, Task.worker_id == worker.id)
+    return _requeue(session, ids, datetime.now(UTC), "worker disabled")
 
 
 def claim_next(
@@ -107,16 +135,25 @@ def fail(task: Task, error: str, *, retryable: bool) -> None:
     task.lease_until = None
 
 
-def heartbeat(session: Session, worker: Worker, metrics: dict[str, Any], lease: timedelta) -> None:
-    """Record the worker as alive and extend the lease on every task it is running."""
+def heartbeat(
+    session: Session,
+    worker: Worker,
+    metrics: dict[str, Any],
+    lease: timedelta,
+    running: Iterable[int] = (),
+) -> None:
+    """Record the worker as alive and extend the leases of the tasks it says it is running.
+
+    Only listed tasks are extended. A task the worker lost track of (lost claim response,
+    restart, dead job thread) is not listed, so its lease runs out and it is requeued.
+    """
     now = datetime.now(UTC)
     worker.last_heartbeat = now
     worker.metrics = metrics
-    session.execute(
-        update(Task)
-        .where(Task.worker_id == worker.id, Task.status == TaskStatus.RUNNING)
-        .values(lease_until=now + lease)
-    )
+    ids = _lock_running(session, Task.worker_id == worker.id, Task.id.in_(list(running)))
+    if ids:
+        session.execute(update(Task).where(Task.id.in_(ids)).values(lease_until=now + lease))
+    requeue_expired(session, now)
 
 
 def retry_dead(task: Task) -> None:

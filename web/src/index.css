@@ -1,0 +1,161 @@
+/* File Mind design tokens and base styles: a sketched whiteboard, not a stock dashboard. */
+@import '@fontsource-variable/nunito';
+
+@font-face {
+  font-family: 'Excalifont';
+  src: url('./assets/fonts/Excalifont-Latin.woff2') format('woff2');
+  unicode-range:
+    U+20-7E, U+A0-A3, U+A5-A6, U+A8-AB, U+AD-B1, U+B4, U+B6-B8, U+BA-FF, U+131, U+152-153,
+    U+2C6, U+2DA, U+2DC, U+2013-2014, U+2018-201A, U+201C-201E, U+2020-2022, U+2026,
+    U+2039-203A, U+20AC, U+2122;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Excalifont';
+  src: url('./assets/fonts/Excalifont-LatinExt.woff2') format('woff2');
+  unicode-range: U+100-130, U+132-137, U+139-149, U+14C-151, U+154-17F;
+  font-display: swap;
+}
+
+:root {
+  color-scheme: light dark;
+  --canvas: #ffffff;
+  --ink: #1b1b1f;
+  /* Muted text: darker than Excalidraw's #999 so small text passes WCAG AA (7:1). */
+  --muted: #5c5c66;
+  --grid-dot: #c8c8d0;
+  --primary: #6965db;
+  --primary-ink: #ffffff;
+  --primary-pale: #e0dfff;
+  --island: #ffffff;
+  --ok: #b2f2bb;
+  --busy: #ffec99;
+  --bad: #ffc9c9;
+  --focus: #6965db;
+
+  --font-hand: 'Excalifont', 'Segoe Print', 'Comic Sans MS', cursive;
+  --font-text: 'Nunito Variable', 'Nunito', system-ui, sans-serif;
+
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-6: 1.5rem;
+  --space-8: 2rem;
+}
+
+/* Dark mode inverts canvas and ink, as Excalidraw does. */
+@media (prefers-color-scheme: dark) {
+  :root {
+    --canvas: #121212;
+    --ink: #e3e3e8;
+    --muted: #a8a8b3;
+    --grid-dot: #3a3a42;
+    --primary: #a8a5ff;
+    --primary-ink: #121212;
+    --primary-pale: #2e2d4f;
+    --island: #1e1e24;
+    --ok: #2b4a30;
+    --busy: #4d4320;
+    --bad: #552b2b;
+    --focus: #a8a5ff;
+  }
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background-color: var(--canvas);
+  /* The whiteboard: a dotted grid, like Excalidraw's canvas. */
+  background-image: radial-gradient(var(--grid-dot) 1px, transparent 1px);
+  background-size: 22px 22px;
+  color: var(--ink);
+  font-family: var(--font-text);
+  font-size: 1rem;
+  line-height: 1.55;
+  -webkit-font-smoothing: antialiased;
+}
+
+h1,
+h2,
+h3,
+button,
+label,
+nav,
+.hand {
+  font-family: var(--font-hand);
+  font-weight: 400;
+}
+
+h1 {
+  font-size: 2rem;
+  line-height: 1.2;
+  margin: 0 0 var(--space-4);
+}
+
+h2 {
+  font-size: 1.5rem;
+  line-height: 1.25;
+  margin: 0 0 var(--space-3);
+}
+
+h3 {
+  font-size: 1.2rem;
+  margin: 0 0 var(--space-2);
+}
+
+p {
+  margin: 0 0 var(--space-3);
+}
+
+a {
+  color: var(--primary);
+}
+
+button,
+input,
+textarea,
+select {
+  font-size: inherit;
+  color: inherit;
+}
+
+/* Real focus rings: never traded for the sketch look. */
+:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 3px;
+}
+
+.muted {
+  color: var(--muted);
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}

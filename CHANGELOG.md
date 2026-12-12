@@ -5,6 +5,35 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-12
+
+### Added
+- Migration 0003: `documents`, `pages` and `chunks` tables, and `tasks.document_id`.
+- Document API under `/api/documents`:
+  - upload, list, view and delete
+  - uploads checked by content (PDF, DOCX, text, Markdown, CSV, PNG, JPEG, TIFF) and size (`FILEMIND_MAX_UPLOAD_MB`, default 50)
+  - the same file uploaded twice by one user returns the existing document
+  - users see only their own documents; other ids return 404
+  - deleting removes pages, chunks and tasks, and the stored file once nothing references it
+- Ingestion pipeline, driven by queue finish hooks:
+  - EXTRACT stores the pages, and queues one OCR task per scanned page, so a scan is read by several workers at once.
+  - Once nothing is outstanding, the text is chunked (600 words with an 80-word overlap, tagged with page ranges) and the document becomes `ready`.
+  - Failed OCR pages are noted on the document, which still becomes ready. An unreadable file fails it.
+  - An admin retry of a dead task reopens its document.
+- Worker OCR capability with Tesseract:
+  - renders PDF pages at 300 DPI
+  - reads PNG, JPEG and multi-page TIFF, applying EXIF rotation
+  - checks Tesseract and its language data at startup
+- A worker reuses the last downloaded file, so the OCR tasks of one scan download it once.
+- CI installs Tesseract for the worker OCR tests.
+
+### Security
+- Task results no longer carry document text once it is stored. Admins listing tasks cannot read employees' documents.
+- OCR caps rendered pages at 40 MP and refuses oversized TIFF frames.
+
+### Verified
+- End to end on one PC with 2 real workers: a scanned 3-page PDF, a phone-style PNG and a Markdown file all became `ready`. The OCR text was correct, and the 7 tasks were split 4 and 3 between the workers.
+
 ## [0.4.0] - 2026-12-12
 
 ### Added

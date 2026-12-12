@@ -51,7 +51,13 @@ def claim(body: ClaimIn, worker: CurrentWorker, session: SessionDep, settings: S
     return TaskOut.model_validate(task)
 
 
-@router.post("/tasks/{task_id}/complete", status_code=status.HTTP_204_NO_CONTENT)
+# EXTRACT returns a document's whole text, and uploads go up to FILEMIND_MAX_UPLOAD_MB (50):
+# JSON escaping can roughly triple it. Every other worker call keeps the 8 MiB limit.
+@router.post(
+    "/tasks/{task_id}/complete",
+    status_code=status.HTTP_204_NO_CONTENT,
+    max_body_size=160 * 2**20,
+)
 def complete(task_id: int, body: CompleteIn, worker: CurrentWorker, session: SessionDep) -> None:
     queue.complete(session, _held(session, worker, task_id), body.result)
     session.commit()

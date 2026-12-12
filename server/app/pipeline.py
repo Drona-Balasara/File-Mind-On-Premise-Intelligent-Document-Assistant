@@ -50,6 +50,27 @@ def reopen(session: Session, task: Task) -> None:
 def advance(session: Session, task: Task) -> None:
     if task.document_id is None:
         return
+    try:
+        _advance(session, task)
+    finally:
+        _scrub(task)
+
+
+def _scrub(task: Task) -> None:
+    """Drop document text from the task result on every path.
+
+    The text now lives in pages, which only the owner can read. Admins can list tasks.
+    """
+    if not isinstance(task.result, dict):
+        return
+    if task.type == Capability.EXTRACT:
+        pages = task.result.get("pages")
+        task.result = {"pages": len(pages) if isinstance(pages, list) else 0}
+    elif task.type == Capability.OCR:
+        task.result = {"page": task.payload.get("page")}
+
+
+def _advance(session: Session, task: Task) -> None:
     document = session.get(Document, task.document_id, with_for_update=True)
     if document is None or document.status != DocumentStatus.PROCESSING:
         return  # deleted meanwhile, or already settled
@@ -107,7 +128,6 @@ def _store_pages(
             }
             queue.enqueue(session, Capability.OCR, payload, document_id=document.id)
     document.page_count = len(pages)
-    task.result = {"pages": len(pages)}  # the text now lives in the pages table
 
 
 def _finalize(session: Session, document: Document) -> None:

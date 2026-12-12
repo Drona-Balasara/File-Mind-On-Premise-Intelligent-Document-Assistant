@@ -1,6 +1,7 @@
 """Employee document API: upload, list, view and delete your own documents."""
 
 import hashlib
+import logging
 import re
 import uuid
 
@@ -14,8 +15,10 @@ from app.api.deps import CurrentUser, SettingsDep
 from app.audit import record
 from app.db import SessionDep
 from app.filetypes import sniff
-from app.models import Document, User
+from app.models import Document, Task, User
 from app.schemas import DocumentOut
+
+log = logging.getLogger(__name__)
 
 # Hard ceiling for the whole request; the configurable per-file limit is checked below.
 router = APIRouter(prefix="/api/documents", tags=["documents"], max_body_size=512 * 2**20)
@@ -110,6 +113,12 @@ def delete_document(
 ) -> None:
     document = _own(session, user, document_id)
     sha256 = document.file_sha256
+    # Lock the document's tasks before the document, the order every queue path uses
+    # (task, then document); the cascade would otherwise take them in reverse and deadlock.
+    session.scalars(
+        select(Task.id).where(Task.document_id == document_id).order_by(Task.id).with_for_update()
+    ).all()
+    session.refresh(document, with_for_update=True)
     session.delete(document)  # cascades to pages, chunks and tasks
     record(session, "document.delete", request=request, actor_id=user.id, target=str(document_id))
     session.flush()
@@ -120,4 +129,7 @@ def delete_document(
     if not still_used:
         # shortcut: a concurrent upload of the same bytes by someone else can lose its file
         # here; a storage sweep that skips referenced hashes fixes it (v1.0 backup work).
-        storage.delete(settings.storage_dir, sha256)
+        try:
+            storage.delete(settings.storage_dir, sha256)
+        except OSError:  # e.g. Windows: a worker is still downloading it. The delete stands.
+            log.warning("Could not remove stored file %s; it is now unreferenced", sha256)

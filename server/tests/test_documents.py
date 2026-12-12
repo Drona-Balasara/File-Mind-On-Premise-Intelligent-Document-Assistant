@@ -1,4 +1,5 @@
 import threading
+import time
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -272,3 +273,69 @@ def test_concurrent_ocr_results_finalize_exactly_once(client, db, engine, ana, w
     texts = db.scalars(select(Page.text).order_by(Page.page_no)).all()
     assert all(texts)
     assert set(db.scalars(select(Task.status))) == {TaskStatus.DONE}
+
+
+def test_task_results_never_expose_document_text(client, ana, worker):
+    w = worker("w1")
+    upload(client, ana)
+    run(client, w, EXTRACT, {"pages": [page(1, "secret salary table"), page(2, needs_ocr=True)]})
+    run(client, w, OCR, {"text": "secret scanned contract"})
+    tasks = client.get("/api/admin/tasks", headers=worker.admin).json()
+    results = sorted(str(t["result"]) for t in tasks)
+    assert results == ["{'page': 2}", "{'pages': 2}"]
+    assert "secret" not in client.get("/api/admin/tasks", headers=worker.admin).text
+
+
+def test_scrubbed_even_when_the_document_was_deleted(client, ana, worker):
+    w = worker("w1")
+    d = upload(client, ana).json()
+    claimed = client.post("/api/worker/tasks/claim", json=EXTRACT, headers=w).json()
+    client.delete(f"{DOCS}/{d['id']}", headers=ana)
+    body = {"result": {"pages": [page(1, "secret")]}}
+    r = client.post(f"/api/worker/tasks/{claimed['id']}/complete", json=body, headers=w)
+    assert r.status_code == 409  # its task went with the document
+
+
+def test_large_extract_result_is_accepted(client, ana, worker):
+    w = worker("w1")
+    d = upload(client, ana)
+    big = "word " * (2 * 2**20)  # 10 MiB of text: over the 8 MiB limit of other worker calls
+    run(client, w, EXTRACT, {"pages": [page(1, big)]})
+    assert doc(client, ana, d.json()["id"])["status"] == "ready"
+
+
+def test_delete_succeeds_even_if_the_file_cannot_be_removed(client, ana, monkeypatch):
+    d = upload(client, ana).json()
+
+    def locked(root, sha):
+        raise PermissionError("[WinError 32] file is in use")
+
+    monkeypatch.setattr(storage, "delete", locked)
+    assert client.delete(f"{DOCS}/{d['id']}", headers=ana).status_code == 204
+    assert client.get(f"{DOCS}/{d['id']}", headers=ana).status_code == 404
+
+
+def test_delete_while_a_worker_reports_does_not_deadlock(client, engine, ana, worker):
+    w = worker("w1")
+    d = upload(client, ana).json()
+    task_id = client.post("/api/worker/tasks/claim", json=EXTRACT, headers=w).json()["id"]
+    locked = threading.Event()
+    errors = []
+
+    def report() -> None:  # what POST /complete does: lock the task, then the document
+        try:
+            with Session(engine) as s:
+                task = s.get(Task, task_id, with_for_update=True)
+                locked.set()
+                time.sleep(0.5)  # the delete arrives while we hold the task
+                queue.complete(s, task, {"pages": [page(1, "text from the worker")]})
+                s.commit()
+        except Exception as e:  # surfaced below
+            errors.append(e)
+
+    t = threading.Thread(target=report)
+    t.start()
+    locked.wait(5)
+    r = client.delete(f"{DOCS}/{d['id']}", headers=ana)
+    t.join(10)
+    assert (r.status_code, errors) == (204, [])

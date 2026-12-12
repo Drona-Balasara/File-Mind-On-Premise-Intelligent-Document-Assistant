@@ -2,7 +2,7 @@
 // Loaded on demand: Excalidraw is most of the app's weight and only this page needs it.
 import { convertToExcalidrawElements, Excalidraw, MainMenu } from '@excalidraw/excalidraw'
 import '@excalidraw/excalidraw/index.css'
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router'
 import { type Board as BoardData, type Doc, getBoard, getDocument, saveBoard } from '../api'
 import './board.css'
@@ -73,23 +73,53 @@ export default function Board() {
     if (note) navigate('.', { replace: true, state: null })
   }, [note, navigate])
 
-  useEffect(() => () => clearTimeout(timer.current), [])
-
-  const onChange = (elements: Elements) => {
-    const live = elements.filter((e) => !e.isDeleted)
-    const json = JSON.stringify(live)
-    if (json === lastSaved.current) return // selection, scrolling and zoom are not edits
+  // Saves run one at a time and always send the newest scene, so an older save that finishes
+  // late can neither overwrite a newer one nor show "Saved" while an edit is still waiting.
+  const pending = useRef<string | null>(null) // the newest unsaved scene, as JSON
+  const inFlight = useRef(false)
+  const flush = useCallback(function flush() {
     clearTimeout(timer.current)
-    setSaved('saving')
-    timer.current = setTimeout(() => {
-      saveBoard(id, live).then(
+    const json = pending.current
+    if (inFlight.current || json === null) return
+    pending.current = null
+    inFlight.current = true
+    saveBoard(id, JSON.parse(json))
+      .then(
         () => {
           lastSaved.current = json
-          setSaved('saved')
         },
-        () => setSaved('failed'),
+        () => {
+          pending.current ??= json // retried with the next edit or flush
+          setSaved('failed')
+        },
       )
-    }, SAVE_DELAY_MS)
+      .finally(() => {
+        inFlight.current = false
+        if (pending.current !== null && pending.current !== json) flush()
+        else if (pending.current === null) setSaved('saved')
+      })
+  }, [id])
+
+  // Leaving the board saves what is waiting; closing the tab with an unsaved edit asks first.
+  useEffect(() => {
+    const warn = (e: BeforeUnloadEvent) => {
+      if (pending.current !== null || inFlight.current) e.preventDefault()
+    }
+    window.addEventListener('beforeunload', warn)
+    return () => {
+      window.removeEventListener('beforeunload', warn)
+      flush()
+    }
+  }, [flush])
+
+  const onChange = (elements: Elements) => {
+    const json = JSON.stringify(elements.filter((e) => !e.isDeleted))
+    // Selection, scrolling and zoom are not edits.
+    if (json === (pending.current ?? lastSaved.current)) return
+    pending.current = json
+    setSaved('saving')
+    clearTimeout(timer.current)
+    timer.current = setTimeout(flush, SAVE_DELAY_MS)
   }
 
   if (error)

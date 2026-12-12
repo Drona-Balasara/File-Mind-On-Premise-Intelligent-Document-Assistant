@@ -65,10 +65,19 @@ async function errorFrom(r: Response): Promise<ApiError> {
   return new ApiError(r.status, message)
 }
 
+const refreshOnce = () => fetch('/api/auth/refresh', { method: 'POST', credentials: 'same-origin' })
+
 /** Get a new access token from the refresh cookie. One refresh at a time: the server rotates
- * the cookie on each use, so parallel refreshes would trip its reuse detection. */
+ * the cookie on each use, so parallel refreshes would trip its reuse detection. Another tab may
+ * have just rotated it: the server refuses the old cookie for a few seconds without ending the
+ * session, so one retry, with the cookie the other tab received, tells the two cases apart. */
 export function refresh(): Promise<boolean> {
-  refreshing ??= fetch('/api/auth/refresh', { method: 'POST', credentials: 'same-origin' })
+  refreshing ??= refreshOnce()
+    .then(async (r) => {
+      if (r.status !== 401) return r
+      await new Promise((resolve) => setTimeout(resolve, 500))
+      return refreshOnce()
+    })
     .then(async (r) => {
       accessToken = r.ok ? (await r.json()).access_token : null
       return r.ok

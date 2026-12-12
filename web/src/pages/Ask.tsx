@@ -25,6 +25,7 @@ export function Ask() {
     let current: Extract<State, { phase: 'asking' }> = { phase: 'asking', question, answer: '' }
     setState(current)
     const update = (next: typeof current) => setState((current = next))
+    let ended = false // done, error or timeout arrived
     try {
       await ask(
         question,
@@ -32,14 +33,22 @@ export function Ask() {
           if (ev.event === 'query') update({ ...current, query: ev.data })
           else if (ev.event === 'delta') update({ ...current, answer: current.answer + ev.data.text })
           else if (ev.event === 'reset') update({ ...current, answer: ev.data.text })
-          else if (ev.event === 'done') setState({ phase: 'done', query: ev.data })
-          else setState({ ...current, phase: 'failed', message: ev.data.message })
+          else if (ev.event === 'done') {
+            ended = true
+            setState({ phase: 'done', query: ev.data })
+          } else {
+            ended = true
+            setState({ ...current, phase: 'failed', message: ev.data.message })
+          }
         },
         abort.current.signal,
       )
+      // The stream ended without done, error or timeout: a proxy or the network closed it.
+      if (!ended)
+        setState({ ...current, phase: 'failed', message: 'The connection closed before the answer finished.' })
     } catch (err) {
-      if ((err as Error).name !== 'AbortError')
-        setState({ ...current, phase: 'failed', message: (err as Error).message })
+      const stopped = (err as Error).name === 'AbortError'
+      setState({ ...current, phase: 'failed', message: stopped ? 'Stopped.' : (err as Error).message })
     }
   }
 

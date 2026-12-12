@@ -28,6 +28,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - The answer stream is async, so a waiting question does not hold a server thread. It stops when the client disconnects, and the answer is saved either way.
 - Answers are capped at 4096 tokens (`FILEMIND_WORKER_GENERATION_MAX_TOKENS`), thinking included, so a looping model stops.
 - Prompts fit the worker's context: sources are added best first while they fit, so the model never silently loses its instructions.
+- A model that spends all its tokens thinking fails the question with a clear reason, instead of saving an empty answer as done.
+- A worker refuses to start with thinking on for a model that cannot think, instead of failing every question.
+- An admin retry of a dead GENERATE task reopens its question, so the new answer reaches the user.
 
 ### Verified
 - End to end on the RTX 3050 PC with 2 workers and qwen3.5:4b (3.3 GB of VRAM; 5.7 of 6 GB used with the embedding model).

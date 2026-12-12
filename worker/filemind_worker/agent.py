@@ -44,9 +44,13 @@ class Agent:
             log.info("Ollama at %s has %s", settings.ollama_url, settings.embedding_model)
         if "GENERATE" in settings.capability_list:
             ollama.check_model(settings.generation_model)
-            options = {"num_ctx": settings.generation_num_ctx}
-            ollama.load(settings.generation_model, options)
-            generate.configure(settings.generation_model, options)
+            generate.configure(
+                settings.generation_model,
+                settings.generation_num_ctx,
+                settings.generation_max_tokens,
+                settings.generation_think,
+            )
+            ollama.load(settings.generation_model, generate.options())
             log.info("Ollama at %s has %s", settings.ollama_url, settings.generation_model)
         self.settings = settings
         self.capabilities = settings.capability_list

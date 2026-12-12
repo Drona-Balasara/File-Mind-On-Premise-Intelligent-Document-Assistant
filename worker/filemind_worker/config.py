@@ -23,9 +23,14 @@ class Settings(BaseSettings):
     ollama_timeout_seconds: float = 300.0
     embedding_model: str = "nomic-embed-text"
     # GENERATE: the chat model this PC runs. It may differ per PC: put a bigger model on a
-    # stronger GPU. num_ctx must hold 6 sources of 600 words (about 5000 tokens) plus the answer.
-    generation_model: str = "llama3.2:3b"
-    generation_num_ctx: int = 8192
+    # stronger GPU. The context holds the prompt (6 sources of 600 words: ~5000 tokens) plus
+    # the answer; max_tokens caps the answer, thinking included, so a looping model stops.
+    generation_model: str = "qwen3.5:4b"
+    generation_num_ctx: int = 16384
+    generation_max_tokens: int = 4096
+    # Let the model reason before it answers (better answers, later first word). Set false
+    # for models without thinking support, such as llama3.2.
+    generation_think: bool = True
     poll_seconds: float = 1.0  # wait between claims when the queue is empty
     heartbeat_seconds: float = 15.0  # must stay well under the server's task lease (60 s)
     timeout_seconds: float = 30.0

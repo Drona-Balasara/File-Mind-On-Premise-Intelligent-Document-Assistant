@@ -42,10 +42,16 @@ def load(model: str, options: dict[str, Any]) -> None:
 
 
 def chat_stream(
-    model: str, messages: list[dict[str, str]], options: dict[str, Any]
+    model: str, messages: list[dict[str, str]], options: dict[str, Any], *, think: bool
 ) -> Iterator[str]:
-    """Yield the answer as it is written, piece by piece."""
-    body = {"model": model, "messages": messages, "options": options, "keep_alive": -1}
+    """Yield the answer as it is written, piece by piece. Thinking is not part of it."""
+    body = {
+        "model": model,
+        "messages": messages,
+        "options": options,
+        "think": think,  # thinking then comes in message.thinking, kept out of the answer
+        "keep_alive": -1,
+    }
     with _http().stream("POST", "/api/chat", json=body) as r:
         if r.status_code == 404:
             raise RuntimeError(f"Ollama has no model {model!r} on this worker")

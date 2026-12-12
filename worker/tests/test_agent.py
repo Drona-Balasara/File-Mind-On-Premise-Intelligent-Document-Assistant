@@ -24,10 +24,11 @@ class FakeServer:
         self.down_for = 0  # refuse this many connections first, like a server still booting
         self.chunks: dict[int, list[dict]] = {}
         self.ollama_models = ["nomic-embed-text:latest"]
-        self.ollama_models.append("llama3.2:3b")
+        self.ollama_models.append("qwen3.5:4b")
         self.chat_pieces = ["You get ", "24 days ", "[1]."]
         self.ollama_calls: list[tuple[str, dict]] = []  # (path, body) for generate/chat
         self.prompt_gone = False
+        self.prompt_queries: list[str] = []
         self.embedded: list[list[str]] = []  # texts Ollama was asked to embed, after warm-up
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
@@ -48,6 +49,7 @@ class FakeServer:
                 httpx.Response(200, json=self.tasks.pop(0)) if self.tasks else httpx.Response(204)
             )
         if path.endswith("/prompt"):
+            self.prompt_queries.append(request.url.query.decode())
             if self.prompt_gone:
                 return httpx.Response(410, json={"detail": "This question no longer exists"})
             return httpx.Response(200, json={"messages": [{"role": "user", "content": "Q?"}]})
@@ -303,13 +305,15 @@ def test_generate_streams_progress_then_completes(monkeypatch):
     assert server.reports[-1] == (
         40,
         "complete",
-        {"result": {"model": "llama3.2:3b", "answer": "You get 24 days [1]."}},
+        {"result": {"model": "qwen3.5:4b", "answer": "You get 24 days [1]."}},
     )
     # Loaded at start with the same options the chat uses, so Ollama never reloads it.
     (load_path, load), (chat_path, chat) = server.ollama_calls
     assert (load_path, chat_path) == ("/api/generate", "/api/chat")
-    assert load["options"] == chat["options"] == {"num_ctx": 8192}
+    assert load["options"] == chat["options"] == {"num_ctx": 16384, "num_predict": 4096}
     assert chat["messages"] == [{"role": "user", "content": "Q?"}]
+    assert chat["think"] is True
+    assert server.prompt_queries == ["max_chars=36864"]  # (16384 - 4096) tokens * 3 chars
 
 
 def test_generate_for_a_deleted_question_fails_permanently():
@@ -323,5 +327,18 @@ def test_generate_for_a_deleted_question_fails_permanently():
 def test_generate_refuses_to_start_without_its_model():
     server = FakeServer()
     server.ollama_models = ["nomic-embed-text:latest"]
-    with pytest.raises(ValueError, match="ollama pull llama3.2:3b"):
+    with pytest.raises(ValueError, match="ollama pull qwen3.5:4b"):
         make_agent(server, caps="GENERATE")
+
+
+def test_generate_refuses_a_context_too_small_for_the_prompt():
+    settings = Settings(
+        server_url="http://s",
+        token="t",
+        capabilities="GENERATE",
+        ollama_url="http://ollama",
+        generation_num_ctx=4096,
+        generation_max_tokens=4096,
+    )
+    with pytest.raises(ValueError, match="raise FILEMIND_WORKER_GENERATION_NUM_CTX"):
+        Agent(settings, transport=httpx.MockTransport(FakeServer()))

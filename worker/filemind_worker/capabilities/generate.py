@@ -11,22 +11,38 @@ from filemind_worker import ollama
 from filemind_worker.capabilities import TaskContext, capability
 
 PROGRESS_SECONDS = 0.25  # how often the answer so far goes to the server
+# Conservative: English averages about 4 characters per token, many languages fewer.
+CHARS_PER_TOKEN = 3
+MIN_PROMPT_TOKENS = 2000
 
 _model = ""
-_options: dict[str, Any] = {}
+_num_ctx = 0
+_max_tokens = 0
+_think = False
 
 
-def configure(model: str, options: dict[str, Any]) -> None:
-    global _model, _options
-    _model, _options = model, options
+def configure(model: str, num_ctx: int, max_tokens: int, think: bool) -> None:
+    global _model, _num_ctx, _max_tokens, _think
+    if num_ctx - max_tokens < MIN_PROMPT_TOKENS:
+        raise ValueError(
+            f"generation context {num_ctx} leaves under {MIN_PROMPT_TOKENS} tokens for the "
+            f"prompt after {max_tokens} answer tokens: raise FILEMIND_WORKER_GENERATION_NUM_CTX"
+        )
+    _model, _num_ctx, _max_tokens, _think = model, num_ctx, max_tokens, think
+
+
+def options() -> dict[str, Any]:
+    return {"num_ctx": _num_ctx, "num_predict": _max_tokens}
 
 
 @capability("GENERATE")
 def generate(payload: dict[str, Any], ctx: TaskContext) -> dict[str, Any]:
-    messages = ctx.get("prompt")["messages"]
+    # Ask for a prompt that fits, so the model never loses its instructions to truncation.
+    budget = (_num_ctx - _max_tokens) * CHARS_PER_TOKEN
+    messages = ctx.get(f"prompt?max_chars={budget}")["messages"]
     answer = ""
     last = time.monotonic()
-    for piece in ollama.chat_stream(_model, messages, _options):
+    for piece in ollama.chat_stream(_model, messages, options(), think=_think):
         answer += piece
         if time.monotonic() - last >= PROGRESS_SECONDS:
             ctx.post("progress", {"answer": answer})

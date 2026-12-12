@@ -120,12 +120,10 @@ def _query_of(session: Session, task: Task) -> Query:
 
 
 @router.get("/tasks/{task_id}/prompt")
-def task_prompt(
-    task_id: int, worker: CurrentWorker, session: SessionDep, settings: SettingsDep
-) -> dict[str, Any]:
+def task_prompt(task_id: int, worker: CurrentWorker, session: SessionDep) -> dict[str, Any]:
     """The LLM messages for a GENERATE task. Holders only: they contain document text."""
     task = _held(session, worker, task_id)
-    return answers.prompt(session, _query_of(session, task), settings)
+    return answers.prompt(session, _query_of(session, task))
 
 
 @router.post("/tasks/{task_id}/progress", status_code=status.HTTP_204_NO_CONTENT)

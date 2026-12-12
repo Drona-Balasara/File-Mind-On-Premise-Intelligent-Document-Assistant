@@ -138,7 +138,6 @@ def test_answer_streams_with_citations_and_is_saved(client, db, ana, register):
     user_msg = seen["prompt"]["messages"][1]["content"]
     assert "[1] hr.pdf, page 1:\nEmployees get 24 days" in user_msg
     assert user_msg.endswith("Question: How many leave days do I get?")
-    assert seen["prompt"]["options"]["num_ctx"] == 8192
     assert set(seen["task"]["payload"]) == {"query_id"}
     task = db.scalar(select(Task).where(Task.type == Capability.GENERATE))
     db.refresh(task)

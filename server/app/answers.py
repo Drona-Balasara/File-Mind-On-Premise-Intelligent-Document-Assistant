@@ -12,7 +12,6 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app import queue
-from app.core.config import Settings
 from app.models import Capability, Chunk, Query, QueryStatus, Task, TaskStatus
 from app.retrieval import Hit
 
@@ -53,7 +52,7 @@ def start(session: Session, query: Query) -> Task | None:
     return queue.enqueue(session, Capability.GENERATE, {"query_id": str(query.id)}, priority=0)
 
 
-def prompt(session: Session, query: Query, settings: Settings) -> dict:
+def prompt(session: Session, query: Query) -> dict:
     """The chat messages for the LLM: the numbered sources, then the question."""
     ids = [s["chunk_id"] for s in query.sources]
     texts = dict(session.execute(select(Chunk.id, Chunk.text).where(Chunk.id.in_(ids))).all())
@@ -70,8 +69,7 @@ def prompt(session: Session, query: Query, settings: Settings) -> dict:
         "messages": [
             {"role": "system", "content": SYSTEM_PROMPT},
             {"role": "user", "content": user},
-        ],
-        "options": {"num_ctx": settings.generation_num_ctx},
+        ]
     }
 
 

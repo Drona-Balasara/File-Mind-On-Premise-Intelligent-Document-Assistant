@@ -31,4 +31,4 @@ def capability(name: str) -> Callable[[Handler], Handler]:
     return register
 
 
-from filemind_worker.capabilities import extract  # noqa: E402, F401 - registers EXTRACT
+from filemind_worker.capabilities import extract, ocr  # noqa: E402, F401 - registers them

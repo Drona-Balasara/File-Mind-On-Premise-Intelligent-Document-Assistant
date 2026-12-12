@@ -14,6 +14,10 @@ class Settings(BaseSettings):
     # Comma-separated, e.g. "EXTRACT,OCR,EMBED". Only capabilities this worker has code for
     # may be listed.
     capabilities: str = "EXTRACT"
+    # OCR only. Found on PATH or in the default install folder when unset.
+    tesseract_cmd: str | None = None
+    ocr_lang: str = "eng"  # Tesseract language codes, e.g. "eng+hin" (needs the language data)
+    ocr_dpi: int = 300
     poll_seconds: float = 2.0  # wait between claims when the queue is empty
     heartbeat_seconds: float = 15.0  # must stay well under the server's task lease (60 s)
     timeout_seconds: float = 30.0

@@ -1,7 +1,8 @@
 """EXTRACT: pull text out of a document, page by page.
 
 Pages with almost no text (scans, photos) are flagged needs_ocr; the server fans those out
-as OCR tasks. Supported: PDF (pypdfium2), DOCX (python-docx), plain text and Markdown.
+as OCR tasks. Supported: PDF (pypdfium2), DOCX (python-docx), plain text and Markdown,
+and PNG, JPEG or TIFF images (every frame needs OCR).
 """
 
 import codecs
@@ -12,12 +13,14 @@ from typing import Any
 
 import docx
 import pypdfium2 as pdfium
+from PIL import Image
 
 from filemind_worker.capabilities import PermanentError, TaskContext, capability
 
 # Fewer visible characters than this and a page is treated as an image that needs OCR.
 MIN_TEXT_CHARS = 20
 TEXT_SUFFIXES = {".txt", ".md", ".markdown", ".csv", ".log"}
+IMAGE_SIGNATURES = (b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff", b"II*\x00", b"MM\x00*")
 
 
 def _page(number: int, text: str, *, may_need_ocr: bool = True) -> dict[str, Any]:
@@ -55,6 +58,16 @@ def _docx(data: bytes) -> list[dict[str, Any]]:
     return [_page(1, "\n".join(parts), may_need_ocr=False)]
 
 
+def _image(data: bytes) -> list[dict[str, Any]]:
+    """An image has no text layer: every frame (multi-page TIFF) is a page for OCR."""
+    try:
+        with Image.open(io.BytesIO(data)) as image:
+            frames = getattr(image, "n_frames", 1)
+    except (OSError, Image.DecompressionBombError) as e:
+        raise PermanentError(f"unreadable image: {e}") from e
+    return [_page(n, "") for n in range(1, frames + 1)]
+
+
 def _text(data: bytes) -> list[dict[str, Any]]:
     if data.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
         return [
@@ -74,6 +87,8 @@ def extract(payload: dict[str, Any], ctx: TaskContext) -> dict[str, Any]:
     # Decide by content, not by name, where the format has a signature.
     if b"%PDF-" in data[:1024]:  # readers accept junk before the header, so do we
         pages = _pdf(data)
+    elif data.startswith(IMAGE_SIGNATURES):
+        pages = _image(data)
     elif data.startswith(b"PK") and suffix == ".docx":
         pages = _docx(data)
     elif suffix in TEXT_SUFFIXES:

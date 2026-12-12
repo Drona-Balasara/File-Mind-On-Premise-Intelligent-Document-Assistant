@@ -43,6 +43,9 @@ jobs:
         with:
           persist-credentials: false
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - name: Install Tesseract (worker OCR tests)
+        if: matrix.project == 'worker'
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends tesseract-ocr
       - run: uv sync --locked
       - run: uv run ruff check .
       - run: uv run ruff format --check .

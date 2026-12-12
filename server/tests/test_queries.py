@@ -233,3 +233,22 @@ def test_prompt_drops_the_weakest_sources_that_do_not_fit(client, db, ana, regis
 def test_question_must_not_be_empty(client, ana, register):
     register("gpu-pc")
     assert client.post(QUERIES, json={"question": ""}, headers=ana).status_code == 422
+
+
+def test_admin_retry_of_a_dead_answer_reopens_the_question(client, db, ana, register):
+    owner = db.scalar(select(User).where(User.email == "ana@corp.lan"))
+    add_doc(db, owner, "a.pdf", ["quarterly budget numbers"])
+    auth = register("gpu-pc")
+    t = run_worker(auth, [("fail", {"error": "out of VRAM", "retryable": False})], seen := {})
+    assert ask(client, ana, "budget?")[-1][0] == "error"
+    t.join(10)
+    task_id = seen["task"]["id"]
+    r = client.post(f"/api/admin/tasks/{task_id}/retry", headers=register.admin)
+    assert r.status_code == 200
+    [query] = client.get(QUERIES, headers=ana).json()
+    assert (query["status"], query["error"]) == ("pending", None)
+    client.post("/api/worker/tasks/claim", json={"capabilities": ["GENERATE"]}, headers=auth)
+    done = {"result": {"model": "m", "answer": "The budget is in a.pdf [1]."}}
+    client.post(f"/api/worker/tasks/{task_id}/complete", json=done, headers=auth)
+    [query] = client.get(QUERIES, headers=ana).json()
+    assert (query["status"], query["answer"]) == ("done", "The budget is in a.pdf [1].")

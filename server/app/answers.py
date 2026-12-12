@@ -44,12 +44,24 @@ def sources_from(hits: list[Hit]) -> list[dict]:
     ]
 
 
-def start(session: Session, query: Query) -> Task | None:
+def start(session: Session, query: Query) -> None:
     """Queue the GENERATE task, or settle the query at once when there is nothing to answer from."""
     if not query.sources:
         _settle(query, QueryStatus.DONE, answer=NOT_FOUND)
-        return None
-    return queue.enqueue(session, Capability.GENERATE, {"query_id": str(query.id)}, priority=0)
+        return
+    queue.enqueue(session, Capability.GENERATE, {"query_id": str(query.id)}, priority=0)
+
+
+def reopen(session: Session, task: Task) -> None:
+    """An admin retried a dead GENERATE task: let its query take the new answer."""
+    if task.type != Capability.GENERATE:
+        return
+    query = session.get(Query, uuid.UUID(task.payload["query_id"]), with_for_update=True)
+    if query is not None:
+        query.status = QueryStatus.PENDING
+        query.answer = ""
+        query.error = None
+        query.finished_at = None
 
 
 def prompt(session: Session, query: Query, max_chars: int) -> dict:

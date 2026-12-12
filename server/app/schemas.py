@@ -118,3 +118,26 @@ class DocumentOut(BaseModel):
     page_count: int | None
     created_at: datetime
     updated_at: datetime
+
+
+class SearchIn(BaseModel):
+    query: str = Field(min_length=1, max_length=1000)
+    top_k: int = Field(default=6, ge=1, le=20)
+
+
+class SearchHit(BaseModel):
+    chunk_id: int
+    document_id: uuid.UUID
+    filename: str
+    page_start: int
+    page_end: int
+    text: str
+    score: float
+    semantic_rank: int | None
+    keyword_rank: int | None
+
+
+class SearchOut(BaseModel):
+    # hybrid: meaning + keywords. keyword: no worker embedded the question in time.
+    mode: str
+    hits: list[SearchHit]

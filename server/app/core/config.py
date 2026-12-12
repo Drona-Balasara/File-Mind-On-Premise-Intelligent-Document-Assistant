@@ -24,6 +24,8 @@ class Settings(BaseSettings):
     embed_document_prefix: str = "search_document: "
     embed_query_prefix: str = "search_query: "
     embed_batch_size: int = 32  # chunks per EMBED task: the unit spread across workers
+    # How long a search waits for a worker to embed the question before using keywords only.
+    query_embed_timeout_seconds: float = 10.0
     # Secure cookies are only sent over HTTPS. Set to false for local http dev only.
     cookie_secure: bool = True
 

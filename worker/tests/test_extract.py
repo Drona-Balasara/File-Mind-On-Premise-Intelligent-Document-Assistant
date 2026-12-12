@@ -49,3 +49,15 @@ def test_text_files_with_windows_encoding():
 def test_bad_input_is_a_permanent_error(data, filename, message):
     with pytest.raises(PermanentError, match=message):
         run_extract(data, filename)
+
+
+def test_utf16_text_and_nul_characters():
+    [page] = run_extract("Ünïcode notes".encode("utf-16"), "notes.txt")
+    assert page["text"] == "Ünïcode notes"
+    [page] = run_extract(b"before\x00after", "log.txt")
+    assert page["text"] == "beforeafter"  # NUL cannot be stored in Postgres JSONB
+
+
+def test_pdf_with_bytes_before_the_header():
+    pages = run_extract(b"\xef\xbb\xbf\r\n" + make_pdf(["Leading junk is tolerated here"]), "a.pdf")
+    assert "Leading junk" in pages[0]["text"]

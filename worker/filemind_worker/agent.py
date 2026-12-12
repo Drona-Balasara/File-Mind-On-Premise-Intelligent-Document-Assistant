@@ -70,6 +70,8 @@ class Agent:
                 self.stop.set()
             except httpx.HTTPError as e:
                 log.warning("Heartbeat failed (will retry): %s", e)
+            except Exception:  # never let this thread die: running tasks would lose their lease
+                log.exception("Heartbeat failed unexpectedly (will retry)")
 
     # --- tasks -----------------------------------------------------------------------------
 
@@ -99,7 +101,14 @@ class Agent:
             log.exception("Task %s failed", task_id)
             self._report(task_id, "fail", {"error": _clip(e), "retryable": True})
         else:
-            self._report(task_id, "complete", {"result": result})
+            try:
+                self._report(task_id, "complete", {"result": result})
+            except httpx.HTTPStatusError as e:
+                # The server refused the result (too large, or it could not store it). Say why,
+                # instead of letting the lease expire with the cause lost.
+                code = e.response.status_code
+                error = f"server refused the result: HTTP {code} {e.response.text[:500]}"
+                self._report(task_id, "fail", {"error": error, "retryable": code >= 500})
         finally:
             self._current = None
 
@@ -122,7 +131,16 @@ class Agent:
 
     def run(self) -> None:
         """Run until stop is set. Raises TokenRejected if the token is refused at start."""
-        log.info("State: %s. Capabilities: %s", self.heartbeat(), ", ".join(self.capabilities))
+        # Workers may boot before the server: wait for it rather than exit.
+        while True:
+            try:
+                state = self.heartbeat()
+                break
+            except httpx.HTTPError as e:
+                log.warning("Server not reachable yet (will retry): %s", e)
+                if self.stop.wait(self.settings.poll_seconds):
+                    return
+        log.info("State: %s. Capabilities: %s", state, ", ".join(self.capabilities))
         threading.Thread(target=self._heartbeat_loop, name="heartbeat", daemon=True).start()
         try:
             while not self.stop.is_set():

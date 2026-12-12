@@ -4,6 +4,7 @@ Pages with almost no text (scans, photos) are flagged needs_ocr; the server fans
 as OCR tasks. Supported: PDF (pypdfium2), DOCX (python-docx), plain text and Markdown.
 """
 
+import codecs
 import io
 import zipfile
 from pathlib import PurePath
@@ -20,6 +21,7 @@ TEXT_SUFFIXES = {".txt", ".md", ".markdown", ".csv", ".log"}
 
 
 def _page(number: int, text: str, *, may_need_ocr: bool = True) -> dict[str, Any]:
+    text = text.replace("\x00", "")  # Postgres JSONB cannot store NUL
     visible = sum(not c.isspace() for c in text)
     return {"page": number, "text": text, "needs_ocr": may_need_ocr and visible < MIN_TEXT_CHARS}
 
@@ -54,6 +56,10 @@ def _docx(data: bytes) -> list[dict[str, Any]]:
 
 
 def _text(data: bytes) -> list[dict[str, Any]]:
+    if data.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
+        return [
+            _page(1, data.decode("utf-16", errors="replace"), may_need_ocr=False)
+        ]  # Notepad's "Unicode"
     try:
         text = data.decode("utf-8-sig")
     except UnicodeDecodeError:
@@ -66,7 +72,7 @@ def extract(payload: dict[str, Any], ctx: TaskContext) -> dict[str, Any]:
     suffix = PurePath(payload.get("filename", "")).suffix.lower()
     data = ctx.fetch_file()
     # Decide by content, not by name, where the format has a signature.
-    if data.startswith(b"%PDF-"):
+    if b"%PDF-" in data[:1024]:  # readers accept junk before the header, so do we
         pages = _pdf(data)
     elif data.startswith(b"PK") and suffix == ".docx":
         pages = _docx(data)

@@ -19,8 +19,13 @@ class FakeServer:
         self.reports: list[tuple[int, str, dict]] = []
         self.heartbeats: list[dict] = []
         self.conflict_on_report = False
+        self.complete_status = 204
+        self.down_for = 0  # refuse this many connections first, like a server still booting
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
+        if self.down_for:
+            self.down_for -= 1
+            raise httpx.ConnectError("connection refused", request=request)
         if request.headers.get("Authorization") != f"Bearer {self.token}":
             return httpx.Response(401, json={"detail": "Invalid worker token"})
         path = request.url.path
@@ -40,6 +45,8 @@ class FakeServer:
         task_id, outcome = int(path.split("/")[-2]), path.split("/")[-1]
         if self.conflict_on_report:
             return httpx.Response(409)
+        if outcome == "complete" and self.complete_status != 204:
+            return httpx.Response(self.complete_status, text="Request body too large")
         self.reports.append((task_id, outcome, body))
         return httpx.Response(204)
 
@@ -135,3 +142,49 @@ def test_metrics_without_gpu_still_report_cpu_and_ram(monkeypatch):
     m = metrics.collect()
     assert m["ram_total_mb"] > 0
     assert m["gpus"] == []
+
+
+@pytest.mark.parametrize(("status", "retryable"), [(413, False), (500, True)])
+def test_refused_result_is_reported_as_failure(status, retryable):
+    server = FakeServer([task(12, payload={"filename": "n.txt"})], files={12: b"hi"})
+    server.complete_status = status
+    make_agent(server).run_once()
+    [(_, outcome, body)] = server.reports
+    assert outcome == "fail"
+    assert body["retryable"] is retryable
+    assert f"HTTP {status}" in body["error"]
+
+
+def test_waits_for_a_server_that_is_still_booting():
+    server = FakeServer()
+    server.down_for = 2
+    agent = make_agent(server)
+    agent.settings.poll_seconds = 0.01
+    original = agent.heartbeat
+
+    def heartbeat_then_stop():
+        state = original()
+        agent.stop.set()  # end the run once connected
+        return state
+
+    agent.heartbeat = heartbeat_then_stop
+    agent.run()
+    assert len(server.heartbeats) == 1
+
+
+def test_heartbeat_thread_survives_unexpected_errors(monkeypatch):
+    server = FakeServer()
+    agent = make_agent(server)
+    agent.settings.heartbeat_seconds = 0.01
+    calls = []
+
+    def flaky():
+        calls.append(1)
+        if len(calls) == 1:
+            raise ValueError("proxy sent HTML")
+        agent._exited.set()
+        return "active"
+
+    monkeypatch.setattr(agent, "heartbeat", flaky)
+    agent._heartbeat_loop()
+    assert len(calls) == 2  # kept going after the error

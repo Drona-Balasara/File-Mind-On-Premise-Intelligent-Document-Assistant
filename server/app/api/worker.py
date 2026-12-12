@@ -2,9 +2,9 @@
 
 import uuid
 from datetime import timedelta
-from typing import Any
+from typing import Annotated, Any
 
-from fastapi import APIRouter, HTTPException, Response, status
+from fastapi import APIRouter, HTTPException, Query, Response, status
 from fastapi.responses import FileResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -12,7 +12,8 @@ from sqlalchemy.orm import Session
 from app import answers, queue, storage
 from app.api.deps import CurrentWorker, SettingsDep
 from app.db import SessionDep
-from app.models import Chunk, Query, Task, Worker
+from app.models import Chunk, Task, Worker
+from app.models import Query as QueryRow
 from app.schemas import (
     ClaimIn,
     CompleteIn,
@@ -110,9 +111,9 @@ def task_chunks(task_id: int, worker: CurrentWorker, session: SessionDep) -> dic
     return {"chunks": [{"id": i, "text": rows[i]} for i in ids if i in rows]}
 
 
-def _query_of(session: Session, task: Task) -> Query:
+def _query_of(session: Session, task: Task) -> QueryRow:
     query_id = (task.payload or {}).get("query_id")
-    query = session.get(Query, uuid.UUID(query_id), with_for_update=True) if query_id else None
+    query = session.get(QueryRow, uuid.UUID(query_id), with_for_update=True) if query_id else None
     if query is None:
         # The asker's account was deleted meanwhile: nothing left to answer.
         raise HTTPException(status.HTTP_410_GONE, "This question no longer exists")
@@ -120,10 +121,18 @@ def _query_of(session: Session, task: Task) -> Query:
 
 
 @router.get("/tasks/{task_id}/prompt")
-def task_prompt(task_id: int, worker: CurrentWorker, session: SessionDep) -> dict[str, Any]:
-    """The LLM messages for a GENERATE task. Holders only: they contain document text."""
+def task_prompt(
+    task_id: int,
+    worker: CurrentWorker,
+    session: SessionDep,
+    max_chars: Annotated[int, Query(ge=4000, le=2_000_000)] = 24_000,
+) -> dict[str, Any]:
+    """The LLM messages for a GENERATE task. Holders only: they contain document text.
+
+    max_chars: the most prompt text the worker's model context can take.
+    """
     task = _held(session, worker, task_id)
-    return answers.prompt(session, _query_of(session, task))
+    return answers.prompt(session, _query_of(session, task), max_chars)
 
 
 @router.post("/tasks/{task_id}/progress", status_code=status.HTTP_204_NO_CONTENT)

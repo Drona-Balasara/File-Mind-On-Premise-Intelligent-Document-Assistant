@@ -206,6 +206,30 @@ def test_prompt_is_for_the_holder_only_and_skips_deleted_sources(
     assert client.get(url, headers=holder).status_code == 410
 
 
+def test_prompt_drops_the_weakest_sources_that_do_not_fit(client, db, ana, register):
+    owner = db.scalar(select(User).where(User.email == "ana@corp.lan"))
+    add_doc(db, owner, "big.pdf", [f"budget part {i} " + "x" * 3000 for i in range(4)])
+    holder = register("w1")
+    t = run_worker(holder, [], seen := {})
+    ask_until_timeout = threading.Thread(target=lambda: ask(client, ana, "budget?"))
+    ask_until_timeout.start()
+    t.join(10)
+    url = f"/api/worker/tasks/{seen['task']['id']}/prompt"
+    small = client.get(url, params={"max_chars": 5000}, headers=holder).json()
+    content = small["messages"][1]["content"]
+    assert content.count("budget part") == 1  # only the best source fits; the rest are whole
+    assert content.endswith("Question: budget?")
+    assert len(small["messages"][0]["content"]) + len(content) <= 5000
+    big = client.get(url, params={"max_chars": 100_000}, headers=holder).json()
+    assert big["messages"][1]["content"].count("budget part") == 4
+    client.post(
+        f"/api/worker/tasks/{seen['task']['id']}/fail",
+        json={"error": "x", "retryable": False},
+        headers=holder,
+    )
+    ask_until_timeout.join(10)
+
+
 def test_question_must_not_be_empty(client, ana, register):
     register("gpu-pc")
     assert client.post(QUERIES, json={"question": ""}, headers=ana).status_code == 422

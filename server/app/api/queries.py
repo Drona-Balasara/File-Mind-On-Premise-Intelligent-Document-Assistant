@@ -2,10 +2,11 @@
 
 import time
 import uuid
-from collections.abc import Iterator
+from collections.abc import AsyncIterator
 from datetime import timedelta
 from typing import Annotated
 
+import anyio
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi import Query as QueryParam
 from fastapi.sse import EventSourceResponse, ServerSentEvent
@@ -61,13 +62,15 @@ def _create_query(
 
 
 @router.post("", response_class=EventSourceResponse)
-def ask(
+async def ask(
     first: Annotated[QueryOut, Depends(_create_query)], request: Request, settings: SettingsDep
-) -> Iterator[ServerSentEvent]:
+) -> AsyncIterator[ServerSentEvent]:
     """Ask a question. Events: `query` (its id and sources), then `delta` pieces of the answer
     (`reset` if a retry restarts it), then `done` with the final query, or `error`.
 
     The answer is saved either way: if the stream ends early, read it from history.
+    Async on purpose: a stream waits minutes for a worker, and must not hold a server thread
+    while it does. Only each short database read runs in a thread.
     """
     make_session: sessionmaker = request.app.state.sessionmaker
     limit = settings.answer_stream_seconds
@@ -75,9 +78,7 @@ def ask(
     sent = ""
     deadline = time.monotonic() + limit
     while True:
-        with make_session() as s:
-            query = s.get(Query, first.id)
-            out = QueryOut.model_validate(query, from_attributes=True) if query else None
+        out = await anyio.to_thread.run_sync(_load, make_session, first.id)
         if out is None:
             yield ServerSentEvent(data={"message": "The question was deleted"}, event="error")
             return
@@ -97,7 +98,15 @@ def ask(
             message = "Still working on it: the answer will appear in your history"
             yield ServerSentEvent(data={"message": message}, event="timeout")
             return
-        time.sleep(POLL_SECONDS)
+        if await request.is_disconnected():
+            return  # the answer still lands in history
+        await anyio.sleep(POLL_SECONDS)
+
+
+def _load(make_session: sessionmaker, query_id: uuid.UUID) -> QueryOut | None:
+    with make_session() as s:
+        query = s.get(Query, query_id)
+        return QueryOut.model_validate(query, from_attributes=True) if query else None
 
 
 @router.get("")

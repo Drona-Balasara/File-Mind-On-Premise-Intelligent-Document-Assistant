@@ -52,19 +52,31 @@ def start(session: Session, query: Query) -> Task | None:
     return queue.enqueue(session, Capability.GENERATE, {"query_id": str(query.id)}, priority=0)
 
 
-def prompt(session: Session, query: Query) -> dict:
-    """The chat messages for the LLM: the numbered sources, then the question."""
+def prompt(session: Session, query: Query, max_chars: int) -> dict:
+    """The chat messages for the LLM: the numbered sources, then the question.
+
+    max_chars is the worker's budget for the whole prompt, from its context size. Sources are
+    added best first while they fit, so a small context drops the weakest sources whole,
+    instead of the model silently losing the system prompt and the first sources.
+    """
     ids = [s["chunk_id"] for s in query.sources]
     texts = dict(session.execute(select(Chunk.id, Chunk.text).where(Chunk.id.in_(ids))).all())
+    question = f"\n\nQuestion: {query.question}"
+    room = max_chars - len(SYSTEM_PROMPT) - len(question) - len("Sources:\n\n")
     blocks = []
     for s in query.sources:
         pages = f"page {s['page_start']}"
         if s["page_end"] != s["page_start"]:
             pages = f"pages {s['page_start']}-{s['page_end']}"
         # A source whose document was deleted meanwhile is left out, keeping its number.
-        if s["chunk_id"] in texts:
-            blocks.append(f"[{s['n']}] {s['filename']}, {pages}:\n{texts[s['chunk_id']]}")
-    user = "Sources:\n\n" + "\n\n".join(blocks) + f"\n\nQuestion: {query.question}"
+        if s["chunk_id"] not in texts:
+            continue
+        block = f"[{s['n']}] {s['filename']}, {pages}:\n{texts[s['chunk_id']]}"
+        if len(block) + 2 > room:
+            break
+        blocks.append(block)
+        room -= len(block) + 2
+    user = "Sources:\n\n" + "\n\n".join(blocks) + question
     return {
         "messages": [
             {"role": "system", "content": SYSTEM_PROMPT},

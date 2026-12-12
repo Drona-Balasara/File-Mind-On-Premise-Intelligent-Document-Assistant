@@ -5,6 +5,34 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-12
+
+### Added
+- Migration 0002: `workers` and `tasks` tables. The task queue lives in Postgres; there is no broker.
+- Task queue service (`app/queue.py`):
+  - Workers claim tasks with `SELECT ... FOR UPDATE SKIP LOCKED`, so no task is handed out twice.
+  - The lowest priority number runs first: questions (0) before bulk ingestion (10), oldest first within a priority.
+  - Each claim leases the task for `FILEMIND_TASK_LEASE_SECONDS` (default 60), and heartbeats extend it.
+  - An expired lease puts the task back in the queue. After `max_attempts` (default 3), or a failure marked not retryable, the task is dead.
+- Worker API under `/api/worker`, authenticated with per-worker bearer tokens stored as hashes:
+  - `heartbeat`, which takes capabilities, metrics and the ids of running tasks
+  - `tasks/claim`, `tasks/{id}/complete` and `tasks/{id}/fail`
+  - Reporting on a task the worker no longer holds returns 409.
+  - Request bodies are capped at 8 MiB.
+- Admin API (all actions audited):
+  - register workers (the `fmw_` token is shown once)
+  - drain, disable or re-enable a worker; disabling also requeues its running tasks
+  - rotate a worker's token
+  - list tasks by status
+  - retry dead tasks
+- Tests:
+  - 4 concurrent workers claiming 200 tasks, with none claimed twice
+  - a crashed worker's task finished by another worker
+  - drain, disable and token rotation
+
+### Changed
+- A heartbeat extends only the leases of the tasks it lists. A task the worker lost track of expires and is requeued.
+
 ## [0.2.0] - 2026-12-12
 
 ### Added

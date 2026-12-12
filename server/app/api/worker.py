@@ -4,9 +4,10 @@ from datetime import timedelta
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Response, status
+from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
-from app import queue
+from app import queue, storage
 from app.api.deps import CurrentWorker, SettingsDep
 from app.db import SessionDep
 from app.models import Task, Worker
@@ -60,3 +61,16 @@ def complete(task_id: int, body: CompleteIn, worker: CurrentWorker, session: Ses
 def fail(task_id: int, body: FailIn, worker: CurrentWorker, session: SessionDep) -> None:
     queue.fail(_held(session, worker, task_id), body.error, retryable=body.retryable)
     session.commit()
+
+
+@router.get("/tasks/{task_id}/file")
+def task_file(
+    task_id: int, worker: CurrentWorker, session: SessionDep, settings: SettingsDep
+) -> FileResponse:
+    """The source file of a task. A worker can read only files of tasks it holds."""
+    task = _held(session, worker, task_id)
+    path = storage.path_for(settings.storage_dir, task.payload.get("file_sha256"))
+    session.rollback()  # release the row lock before streaming the file
+    if path is None or not path.is_file():
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Task has no stored file")
+    return FileResponse(path, media_type="application/octet-stream")

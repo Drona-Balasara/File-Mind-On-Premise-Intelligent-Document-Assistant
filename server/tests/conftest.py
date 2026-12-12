@@ -5,6 +5,7 @@ Without the variable those tests are skipped; CI always sets it.
 """
 
 import os
+import tempfile
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -20,6 +21,7 @@ TEST_DB_URL = os.environ.get("FILEMIND_TEST_DATABASE_URL")
 os.environ["FILEMIND_DATABASE_URL"] = TEST_DB_URL or "postgresql+psycopg://unused@127.0.0.1/unused"
 os.environ["FILEMIND_JWT_SECRET"] = "test-secret-" + "x" * 32
 os.environ["FILEMIND_COOKIE_SECURE"] = "false"  # TestClient talks plain http
+os.environ["FILEMIND_STORAGE_DIR"] = tempfile.mkdtemp(prefix="filemind-test-files-")
 
 from app.core.security import hash_password  # noqa: E402
 from app.main import app  # noqa: E402

@@ -3,7 +3,8 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from sqlalchemy import update
 
-from app import queue
+from app import queue, storage
+from app.core.config import get_settings
 from app.models import Capability, Role, Task, TaskStatus
 
 CLAIM = "/api/worker/tasks/claim"
@@ -159,3 +160,28 @@ def test_worker_body_size_is_limited(client, new_worker):
     _, auth = new_worker()
     huge = {"metrics": {"blob": "x" * (9 * 1024 * 1024)}}
     assert client.post("/api/worker/heartbeat", json=huge, headers=auth).status_code == 413
+
+
+def test_worker_reads_only_files_of_tasks_it_holds(client, db, new_worker):
+    _, holder = new_worker("w1")
+    _, other = new_worker("w2")
+    sha = storage.save(get_settings().storage_dir, b"%PDF-1.7 fake")
+    task = queue.enqueue(db, Capability.EXTRACT, {"file_sha256": sha, "filename": "a.pdf"})
+    missing = queue.enqueue(db, Capability.EXTRACT, {"file_sha256": "../../etc/passwd"})
+    db.commit()
+    extract = {"capabilities": ["EXTRACT"]}
+    client.post(CLAIM, json=extract, headers=holder)
+    client.post(CLAIM, json=extract, headers=holder)
+
+    r = client.get(f"/api/worker/tasks/{task.id}/file", headers=holder)
+    assert (r.status_code, r.content) == (200, b"%PDF-1.7 fake")
+    assert client.get(f"/api/worker/tasks/{task.id}/file", headers=other).status_code == 409
+    assert client.get(f"/api/worker/tasks/{missing.id}/file", headers=holder).status_code == 404
+
+
+def test_storage_is_content_addressed(tmp_path):
+    sha = storage.save(tmp_path, b"hello")
+    assert storage.save(tmp_path, b"hello") == sha
+    assert storage.path_for(tmp_path, sha).read_bytes() == b"hello"
+    assert storage.path_for(tmp_path, "../x") is None
+    assert storage.path_for(tmp_path, sha.upper()) is None

@@ -1,4 +1,5 @@
 from functools import lru_cache
+from pathlib import Path
 
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -14,6 +15,8 @@ class Settings(BaseSettings):
     refresh_token_days: int = 14
     # Workers heartbeat well inside this; a task whose lease runs out goes back in the queue.
     task_lease_seconds: int = 60
+    # Uploaded files, stored by sha256. Back this directory up with the database.
+    storage_dir: Path = Path("data/files")
     # Secure cookies are only sent over HTTPS. Set to false for local http dev only.
     cookie_secure: bool = True
 

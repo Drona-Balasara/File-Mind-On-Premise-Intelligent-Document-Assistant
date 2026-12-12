@@ -18,6 +18,7 @@ dist/
 
 # Runtime data
 deploy/data/
+server/data/
 *.log
 
 # OS / editor

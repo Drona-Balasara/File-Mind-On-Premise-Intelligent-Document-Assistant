@@ -4,7 +4,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.models import Capability, Role, TaskStatus, WorkerState
+from app.models import Capability, DocumentStatus, Role, TaskStatus, WorkerState
 
 
 class LoginIn(BaseModel):
@@ -104,3 +104,17 @@ class CompleteIn(BaseModel):
 class FailIn(BaseModel):
     error: str = Field(min_length=1, max_length=4000)
     retryable: bool = True
+
+
+class DocumentOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    filename: str
+    kind: str
+    size_bytes: int
+    status: DocumentStatus
+    error: str | None
+    page_count: int | None
+    created_at: datetime
+    updated_at: datetime

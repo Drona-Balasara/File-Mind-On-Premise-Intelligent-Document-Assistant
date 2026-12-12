@@ -1,0 +1,123 @@
+"""Employee document API: upload, list, view and delete your own documents."""
+
+import hashlib
+import re
+import uuid
+
+from fastapi import APIRouter, HTTPException, Request, Response, UploadFile, status
+from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from app import pipeline, storage
+from app.api.deps import CurrentUser, SettingsDep
+from app.audit import record
+from app.db import SessionDep
+from app.filetypes import sniff
+from app.models import Document, User
+from app.schemas import DocumentOut
+
+# Hard ceiling for the whole request; the configurable per-file limit is checked below.
+router = APIRouter(prefix="/api/documents", tags=["documents"], max_body_size=512 * 2**20)
+
+
+def _own(session: Session, user: User, document_id: uuid.UUID) -> Document:
+    document = session.get(Document, document_id)
+    # 404 for other people's documents too, so ids cannot be probed.
+    if document is None or document.owner_id != user.id:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Document not found")
+    return document
+
+
+def _existing(session: Session, user: User, sha256: str) -> Document | None:
+    query = select(Document).where(Document.owner_id == user.id, Document.file_sha256 == sha256)
+    return session.scalar(query)
+
+
+@router.post("", status_code=status.HTTP_201_CREATED)
+def upload(
+    file: UploadFile,
+    request: Request,
+    response: Response,
+    user: CurrentUser,
+    session: SessionDep,
+    settings: SettingsDep,
+) -> DocumentOut:
+    limit = settings.max_upload_mb * 2**20
+    data = file.file.read(limit + 1)
+    if len(data) > limit:
+        raise HTTPException(
+            status.HTTP_413_CONTENT_TOO_LARGE, f"Files over {settings.max_upload_mb} MB are refused"
+        )
+    filename = re.split(r"[\\/]", file.filename or "")[-1][:255] or "upload"
+    kind = sniff(data, filename)
+    if kind is None:
+        raise HTTPException(
+            status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+            "Supported files: PDF, Word (.docx), text, Markdown, CSV, PNG, JPEG, TIFF",
+        )
+
+    sha256 = hashlib.sha256(data).hexdigest()
+    if (document := _existing(session, user, sha256)) is not None:
+        response.status_code = status.HTTP_200_OK  # same file again: no new document
+        return DocumentOut.model_validate(document)
+
+    storage.save(settings.storage_dir, data)
+    document = Document(
+        owner_id=user.id, filename=filename, kind=kind, file_sha256=sha256, size_bytes=len(data)
+    )
+    session.add(document)
+    try:
+        session.flush()
+    except IntegrityError:  # the same file arrived twice at once
+        session.rollback()
+        response.status_code = status.HTTP_200_OK
+        return DocumentOut.model_validate(_existing(session, user, sha256))
+    pipeline.start(session, document)
+    record(
+        session,
+        "document.upload",
+        request=request,
+        actor_id=user.id,
+        target=str(document.id),
+        detail={"filename": filename, "size_bytes": len(data)},
+    )
+    session.commit()
+    session.refresh(document)
+    return DocumentOut.model_validate(document)
+
+
+@router.get("")
+def list_documents(user: CurrentUser, session: SessionDep) -> list[DocumentOut]:
+    query = (
+        select(Document).where(Document.owner_id == user.id).order_by(Document.created_at.desc())
+    )
+    return [DocumentOut.model_validate(d) for d in session.scalars(query)]
+
+
+@router.get("/{document_id}")
+def get_document(document_id: uuid.UUID, user: CurrentUser, session: SessionDep) -> DocumentOut:
+    return DocumentOut.model_validate(_own(session, user, document_id))
+
+
+@router.delete("/{document_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_document(
+    document_id: uuid.UUID,
+    request: Request,
+    user: CurrentUser,
+    session: SessionDep,
+    settings: SettingsDep,
+) -> None:
+    document = _own(session, user, document_id)
+    sha256 = document.file_sha256
+    session.delete(document)  # cascades to pages, chunks and tasks
+    record(session, "document.delete", request=request, actor_id=user.id, target=str(document_id))
+    session.flush()
+    still_used = session.scalar(
+        select(func.count()).select_from(Document).where(Document.file_sha256 == sha256)
+    )
+    session.commit()
+    if not still_used:
+        # shortcut: a concurrent upload of the same bytes by someone else can lose its file
+        # here; a storage sweep that skips referenced hashes fixes it (v1.0 backup work).
+        storage.delete(settings.storage_dir, sha256)

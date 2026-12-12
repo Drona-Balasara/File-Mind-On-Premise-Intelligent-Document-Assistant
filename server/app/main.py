@@ -5,7 +5,7 @@ from fastapi import FastAPI
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
-from app.api import admin, auth, worker
+from app.api import admin, auth, documents, worker
 from app.core.config import get_settings
 
 
@@ -21,6 +21,7 @@ app = FastAPI(title="File Mind Main Server", version="0.4.0", lifespan=lifespan)
 app.include_router(auth.router)
 app.include_router(admin.router)
 app.include_router(worker.router)
+app.include_router(documents.router)
 
 
 @app.get("/api/health")

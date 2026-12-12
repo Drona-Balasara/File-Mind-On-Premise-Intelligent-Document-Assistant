@@ -17,6 +17,7 @@ class Settings(BaseSettings):
     task_lease_seconds: int = 60
     # Uploaded files, stored by sha256. Back this directory up with the database.
     storage_dir: Path = Path("data/files")
+    max_upload_mb: int = 50
     # Secure cookies are only sent over HTTPS. Set to false for local http dev only.
     cookie_secure: bool = True
 

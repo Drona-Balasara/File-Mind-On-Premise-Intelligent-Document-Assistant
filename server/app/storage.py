@@ -28,3 +28,9 @@ def save(root: Path, data: bytes) -> str:
             f.write(data)
         os.replace(tmp, path)
     return sha256
+
+
+def delete(root: Path, sha256: str) -> None:
+    path = path_for(root, sha256)
+    if path is not None:
+        path.unlink(missing_ok=True)

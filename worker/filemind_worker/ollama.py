@@ -29,10 +29,13 @@ def check_model(model: str) -> None:
     names = {m["name"] for m in r.json().get("models", [])}
     if model not in names and f"{model}:latest" not in names:
         raise ValueError(f"Ollama has no model {model!r}. Run: ollama pull {model}")
+    embed(model, ["warm-up"])  # load it now: a cold load takes seconds a search can't wait
 
 
 def embed(model: str, texts: list[str]) -> list[list[float]]:
-    r = _http().post("/api/embed", json={"model": model, "input": texts, "truncate": True})
+    # keep_alive -1: stay loaded, so a search question never waits for a model load.
+    body = {"model": model, "input": texts, "truncate": True, "keep_alive": -1}
+    r = _http().post("/api/embed", json=body)
     if r.status_code == 404:
         # Retryable on purpose: another worker may have the model.
         raise RuntimeError(f"Ollama has no model {model!r} on this worker")

@@ -23,7 +23,7 @@ class FakeServer:
         self.down_for = 0  # refuse this many connections first, like a server still booting
         self.chunks: dict[int, list[dict]] = {}
         self.ollama_models = ["nomic-embed-text:latest"]
-        self.embedded: list[list[str]] = []  # texts Ollama was asked to embed
+        self.embedded: list[list[str]] = []  # texts Ollama was asked to embed, after warm-up
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         if self.down_for:
@@ -62,7 +62,8 @@ def ollama_route(server: FakeServer, request: httpx.Request) -> httpx.Response:
     if request.url.path == "/api/tags":
         return httpx.Response(200, json={"models": [{"name": n} for n in server.ollama_models]})
     texts = json.loads(request.content)["input"]
-    server.embedded.append(texts)
+    if texts != ["warm-up"]:
+        server.embedded.append(texts)
     return httpx.Response(200, json={"embeddings": [[float(len(t))] * 768 for t in texts]})
 
 
@@ -256,3 +257,21 @@ def test_embed_refuses_to_start_when_ollama_is_down():
     settings = Settings(server_url="http://s", token="t", capabilities="EMBED")
     with pytest.raises(ValueError, match="Ollama is not reachable"):
         Agent(settings, transport=httpx.MockTransport(down))
+
+
+def test_embed_model_is_loaded_at_startup_and_kept_loaded():
+    server = FakeServer()
+    bodies = []
+    original = FakeServer.ollama
+
+    def spy(self, request):
+        if request.url.path == "/api/embed":
+            bodies.append(json.loads(request.content))
+        return original(self, request)
+
+    FakeServer.ollama = spy
+    try:
+        make_agent(server, caps="EMBED")
+    finally:
+        FakeServer.ollama = original
+    assert [(b["input"], b["keep_alive"]) for b in bodies] == [(["warm-up"], -1)]

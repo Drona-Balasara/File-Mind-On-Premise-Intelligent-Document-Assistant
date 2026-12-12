@@ -99,6 +99,13 @@ def test_keyword_search_finds_stemmed_words_in_own_documents(
     assert hit["semantic_rank"] is None
 
 
+def test_keyword_search_matches_any_word_of_a_question(client, make_user, login, add_doc, no_wait):
+    ana = make_user("ana@corp.lan")
+    add_doc(ana, "hr.pdf", [("Employees get 24 days of annual leave", None), ("Lunch menu", None)])
+    [hit] = search(client, login("ana@corp.lan"), "how many leave days do I get?")["hits"]
+    assert hit["filename"] == "hr.pdf"
+
+
 def test_search_never_returns_other_users_documents(client, make_user, login, add_doc, no_wait):
     ana, bob = make_user("ana@corp.lan"), make_user("bob@corp.lan")
     add_doc(bob, "bob-salary.pdf", [("salary review for bob", unit(0))])
@@ -119,7 +126,7 @@ def test_hybrid_ranks_meaning_and_keywords(client, engine, make_user, login, add
         ana,
         "handbook.pdf",
         [
-            ("Employees may work from home on Fridays", unit(0)),  # same meaning, no keyword
+            ("Staff may stay home on Fridays", unit(0)),  # same meaning, no keyword
             ("The remote access VPN guide", unit(5)),  # keyword only
             ("Remote work: employees may work from home", unit(0)),  # both
         ],
@@ -137,7 +144,7 @@ def test_hybrid_ranks_meaning_and_keywords(client, engine, make_user, login, add
     texts = [h["text"] for h in body["hits"]]
     assert texts[0] == "Remote work: employees may work from home"  # found by both
     assert set(texts[1:]) == {
-        "Employees may work from home on Fridays",
+        "Staff may stay home on Fridays",
         "The remote access VPN guide",
     }
     # The question text does not stay in the queue for admins to read.

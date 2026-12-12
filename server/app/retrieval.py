@@ -118,10 +118,13 @@ _SEMANTIC = """
     LIMIT :pool
 """
 _NO_SEMANTIC = "SELECT NULL::bigint AS id, NULL::bigint AS rank WHERE false"
+# Any word may match (OR): a question's words rarely all appear in one passage. Chunks that
+# match more of them rank higher. Stop words like "how" and "do" are dropped by Postgres.
 _KEYWORD = """
     SELECT c.id, row_number() OVER (ORDER BY ts_rank_cd(c.tsv, q) DESC) AS rank
     FROM chunks c JOIN documents d ON d.id = c.document_id,
-         websearch_to_tsquery('english', :query) AS q
+         CAST(replace(CAST(plainto_tsquery('english', :query) AS text), '&', '|') AS tsquery)
+             AS q
     WHERE d.owner_id = :owner AND d.status = 'ready' AND c.tsv @@ q
     ORDER BY ts_rank_cd(c.tsv, q) DESC
     LIMIT :pool

@@ -1,6 +1,6 @@
 # File Mind: project conventions
 
-On-premise AI document assistant. One Main Server (`server/`), N generic workers (`worker/`), and one React UI (`web/`) with `/app` (employee) and `/admin` areas. The full plan, including the architecture, RAG flow and milestones, is in `README.md` (roadmap) and `docs/`.
+On-premise AI document assistant. One Main Server (`server/`), N generic workers (`worker/`), and one React UI (`web/`) with `/app` (employee) and `/admin` areas. The architecture and milestones are in `README.md`. `docs/` (setup guides) arrives in v1.0.
 
 ## Commands
 - Server: `cd server && uv run ruff check . && uv run ruff format --check . && uv run pytest -q`
@@ -11,7 +11,7 @@ On-premise AI document assistant. One Main Server (`server/`), N generic workers
 ## Git workflow (required)
 - Commit every meaningful upgrade or feature on its own. The history is part of the project submission, so it must show the progression from scaffold to production grade.
 - Use Conventional Commits: `feat(server): …`, `fix(worker): …`, `docs: …`, `ci: …`, `test: …`, `chore: …`.
-- End each milestone with: a `CHANGELOG.md` entry, a version bump, and an annotated tag `vX.Y.0`.
+- End each milestone with: a `CHANGELOG.md` entry, a version bump, an update to `README.md` (the status line, "What works today" and the roadmap Status column), and an annotated tag `vX.Y.0`.
 - Never commit `.env` files, tokens or uploaded documents.
 - No AI attribution anywhere: no `Co-Authored-By` trailers, and no "Generated with" lines in commits or PRs. The repo owner is the sole author.
 

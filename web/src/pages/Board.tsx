@@ -2,12 +2,11 @@
 // Loaded on demand: Excalidraw is most of the app's weight and only this page needs it.
 import { convertToExcalidrawElements, Excalidraw, MainMenu } from '@excalidraw/excalidraw'
 import '@excalidraw/excalidraw/index.css'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router'
 import { type Board as BoardData, type Doc, getBoard, getDocument, saveBoard } from '../api'
+import { boardSaver, type SaveStatus } from '../boardSaver'
 import './board.css'
-
-const SAVE_DELAY_MS = 1000
 
 /** What "Sketch this answer" sends here: the note to drop on the board. */
 export type SketchNote = { question: string; answer: string }
@@ -42,9 +41,8 @@ export default function Board() {
   const [doc, setDoc] = useState<Doc | null>(null)
   const [board, setBoard] = useState<BoardData | null>(null)
   const [error, setError] = useState('')
-  const [saved, setSaved] = useState<'saved' | 'saving' | 'failed'>('saved')
-  const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
-  const lastSaved = useRef('')
+  const [saved, setSaved] = useState<SaveStatus>('saved')
+  const saver = useMemo(() => boardSaver((elements) => saveBoard(id, elements), setSaved), [id])
   // "Sketch this answer" passes a note in the navigation state. Read it once: it is cleared
   // below, so a reload does not add it again.
   const [note] = useState(() => (location.state as { note?: SketchNote } | null)?.note)
@@ -54,11 +52,11 @@ export default function Board() {
     Promise.all([getDocument(id), getBoard(id)]).then(
       ([d, b]) => {
         if (stale) return
-        lastSaved.current = JSON.stringify(b.elements)
+        saver.loaded(b.elements)
         // The note goes into the initial scene: Excalidraw applies initialData after mount,
         // so anything added to the scene before that is lost.
         const elements = note ? [...b.elements, ...noteElements(note, b.elements as Elements)] : b.elements
-        if (note) saveBoard(id, elements).catch(() => setSaved('failed'))
+        if (note) saver.now(elements)
         setDoc(d)
         setBoard({ ...b, elements })
       },
@@ -67,60 +65,25 @@ export default function Board() {
     return () => {
       stale = true
     }
-  }, [id, note])
+  }, [id, note, saver])
 
   useEffect(() => {
     if (note) navigate('.', { replace: true, state: null })
   }, [note, navigate])
 
-  // Saves run one at a time and always send the newest scene, so an older save that finishes
-  // late can neither overwrite a newer one nor show "Saved" while an edit is still waiting.
-  const pending = useRef<string | null>(null) // the newest unsaved scene, as JSON
-  const inFlight = useRef(false)
-  const flush = useCallback(function flush() {
-    clearTimeout(timer.current)
-    const json = pending.current
-    if (inFlight.current || json === null) return
-    pending.current = null
-    inFlight.current = true
-    saveBoard(id, JSON.parse(json))
-      .then(
-        () => {
-          lastSaved.current = json
-        },
-        () => {
-          pending.current ??= json // retried with the next edit or flush
-          setSaved('failed')
-        },
-      )
-      .finally(() => {
-        inFlight.current = false
-        if (pending.current !== null && pending.current !== json) flush()
-        else if (pending.current === null) setSaved('saved')
-      })
-  }, [id])
-
   // Leaving the board saves what is waiting; closing the tab with an unsaved edit asks first.
   useEffect(() => {
     const warn = (e: BeforeUnloadEvent) => {
-      if (pending.current !== null || inFlight.current) e.preventDefault()
+      if (saver.unsaved()) e.preventDefault()
     }
     window.addEventListener('beforeunload', warn)
     return () => {
       window.removeEventListener('beforeunload', warn)
-      flush()
+      saver.now()
     }
-  }, [flush])
+  }, [saver])
 
-  const onChange = (elements: Elements) => {
-    const json = JSON.stringify(elements.filter((e) => !e.isDeleted))
-    // Selection, scrolling and zoom are not edits.
-    if (json === (pending.current ?? lastSaved.current)) return
-    pending.current = json
-    setSaved('saving')
-    clearTimeout(timer.current)
-    timer.current = setTimeout(flush, SAVE_DELAY_MS)
-  }
+  const onChange = (elements: Elements) => saver.change(elements.filter((e) => !e.isDeleted))
 
   if (error)
     return (
@@ -156,7 +119,6 @@ export default function Board() {
             <MainMenu.DefaultItems.Help />
             <MainMenu.DefaultItems.ClearCanvas />
             <MainMenu.Separator />
-            <MainMenu.DefaultItems.ToggleTheme />
             <MainMenu.DefaultItems.ChangeCanvasBackground />
           </MainMenu>
         </Excalidraw>

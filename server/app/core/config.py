@@ -18,6 +18,12 @@ class Settings(BaseSettings):
     # Uploaded files, stored by sha256. Back this directory up with the database.
     storage_dir: Path = Path("data/files")
     max_upload_mb: int = 50
+    # Every worker must serve this model; it must output 768 dimensions (see models.py).
+    embedding_model: str = "nomic-embed-text"
+    # nomic-embed-text was trained with these task prefixes; other models may want "".
+    embed_document_prefix: str = "search_document: "
+    embed_query_prefix: str = "search_query: "
+    embed_batch_size: int = 32  # chunks per EMBED task: the unit spread across workers
     # Secure cookies are only sent over HTTPS. Set to false for local http dev only.
     cookie_secure: bool = True
 

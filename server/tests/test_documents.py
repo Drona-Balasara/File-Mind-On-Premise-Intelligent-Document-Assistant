@@ -14,6 +14,7 @@ DOCS = "/api/documents"
 PDF = b"%PDF-1.7\n fake pdf body"
 EXTRACT = {"capabilities": ["EXTRACT"]}
 OCR = {"capabilities": ["OCR"]}
+EMBED = {"capabilities": ["EMBED"]}
 
 
 @pytest.fixture
@@ -57,6 +58,23 @@ def run(client, auth, caps, result=None, *, fail=None) -> dict:
         body = {"result": result}
         client.post(f"/api/worker/tasks/{task['id']}/complete", json=body, headers=auth)
     return task
+
+
+def embed_all(client, auth, value: float = 0.1) -> int:
+    """Act as an EMBED worker until no EMBED task is left. Returns how many ran."""
+    ran = 0
+    while (
+        r := client.post("/api/worker/tasks/claim", json=EMBED, headers=auth)
+    ).status_code == 200:
+        task = r.json()
+        chunks = client.get(f"/api/worker/tasks/{task['id']}/chunks", headers=auth).json()["chunks"]
+        assert [c["id"] for c in chunks] == task["payload"]["chunk_ids"]
+        result = {"model": task["payload"]["model"], "embeddings": [[value] * 768 for _ in chunks]}
+        client.post(
+            f"/api/worker/tasks/{task['id']}/complete", json={"result": result}, headers=auth
+        )
+        ran += 1
+    return ran
 
 
 def doc(client, headers, doc_id) -> dict:
@@ -149,16 +167,19 @@ def test_delete_removes_file_only_when_unused(client, make_user, login, ana):
 # --- pipeline -------------------------------------------------------------------------------
 
 
-def test_text_pdf_goes_straight_to_ready(client, db, ana, worker):
+def test_text_pdf_is_chunked_embedded_then_ready(client, db, ana, worker):
     w = worker("w1")
     d = upload(client, ana).json()
     pages = [page(1, "alpha " * 400), page(2, "beta " * 400)]
     run(client, w, EXTRACT, {"pages": pages})
+    assert doc(client, ana, d["id"])["status"] == "processing"  # waiting for embeddings
+    assert embed_all(client, w) == 1  # 2 chunks fit one batch
 
     body = doc(client, ana, d["id"])
     assert (body["status"], body["page_count"], body["error"]) == ("ready", 2, None)
     chunks = db.scalars(select(Chunk).order_by(Chunk.chunk_index)).all()
     assert [(c.page_start, c.page_end) for c in chunks] == [(1, 2), (2, 2)]
+    assert all(c.embedding_model == "nomic-embed-text" and len(c.embedding) == 768 for c in chunks)
     # The page text moved to the pages table; the task keeps only a summary.
     extract = db.scalar(select(Task).where(Task.type == Capability.EXTRACT))
     db.refresh(extract)
@@ -177,6 +198,7 @@ def test_scanned_pages_fan_out_to_ocr_on_other_workers(client, db, ana, worker):
     t3 = run(client, w2, OCR, {"text": "scanned words on page three"})
     assert {t2["payload"]["page"], t3["payload"]["page"]} == {2, 3}
 
+    embed_all(client, w2)
     assert doc(client, ana, d["id"])["status"] == "ready"
     [chunk] = db.scalars(select(Chunk)).all()
     assert (chunk.page_start, chunk.page_end) == (1, 3)
@@ -188,6 +210,7 @@ def test_failed_ocr_page_is_noted_but_document_still_ready(client, ana, worker):
     d = upload(client, ana).json()
     run(client, w, EXTRACT, {"pages": [page(1, "enough typed text here"), page(2, needs_ocr=True)]})
     run(client, w, OCR, fail="tesseract crashed")
+    embed_all(client, w)
     body = doc(client, ana, d["id"])
     assert (body["status"], body["error"]) == ("ready", "OCR failed on page 2")
 
@@ -223,6 +246,7 @@ def test_unreadable_file_fails_and_admin_retry_reopens(client, ana, worker):
     client.post(f"/api/admin/tasks/{task['id']}/retry", headers=worker.admin)
     assert doc(client, ana, d["id"])["status"] == "processing"
     run(client, w, EXTRACT, {"pages": [page(1, "second try worked fine")]})
+    embed_all(client, w)
     assert doc(client, ana, d["id"])["status"] == "ready"
 
 
@@ -266,6 +290,7 @@ def test_concurrent_ocr_results_finalize_exactly_once(client, db, engine, ana, w
         t.join(timeout=30)
 
     assert errors == []
+    assert embed_all(client, worker("w5")) == 1  # chunked once: one EMBED batch, not four
     db.expire_all()
     document = db.get(Document, d["id"])
     assert document.status == "ready"
@@ -280,9 +305,10 @@ def test_task_results_never_expose_document_text(client, ana, worker):
     upload(client, ana)
     run(client, w, EXTRACT, {"pages": [page(1, "secret salary table"), page(2, needs_ocr=True)]})
     run(client, w, OCR, {"text": "secret scanned contract"})
+    embed_all(client, w)
     tasks = client.get("/api/admin/tasks", headers=worker.admin).json()
     results = sorted(str(t["result"]) for t in tasks)
-    assert results == ["{'page': 2}", "{'pages': 2}"]
+    assert results == ["{'embeddings': 1}", "{'page': 2}", "{'pages': 2}"]
     assert "secret" not in client.get("/api/admin/tasks", headers=worker.admin).text
 
 
@@ -301,7 +327,8 @@ def test_large_extract_result_is_accepted(client, ana, worker):
     d = upload(client, ana)
     big = "word " * (2 * 2**20)  # 10 MiB of text: over the 8 MiB limit of other worker calls
     run(client, w, EXTRACT, {"pages": [page(1, big)]})
-    assert doc(client, ana, d.json()["id"])["status"] == "ready"
+    body = doc(client, ana, d.json()["id"])
+    assert (body["status"], body["error"]) == ("processing", None)  # stored; now embedding
 
 
 def test_delete_succeeds_even_if_the_file_cannot_be_removed(client, ana, monkeypatch):
@@ -339,3 +366,33 @@ def test_delete_while_a_worker_reports_does_not_deadlock(client, engine, ana, wo
     r = client.delete(f"{DOCS}/{d['id']}", headers=ana)
     t.join(10)
     assert (r.status_code, errors) == (204, [])
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"model": "other-model", "embeddings": [[0.1] * 768]},
+        {"model": "nomic-embed-text", "embeddings": [[0.1] * 512]},
+        {"model": "nomic-embed-text", "embeddings": []},
+    ],
+)
+def test_bad_embeddings_are_noted_and_keyword_search_still_works(client, db, ana, worker, bad):
+    w = worker("w1")
+    d = upload(client, ana).json()
+    run(client, w, EXTRACT, {"pages": [page(1, "a short page of plain text")]})
+    run(client, w, EMBED, bad)
+    body = doc(client, ana, d["id"])
+    assert (body["status"], body["error"]) == ("ready", "1 chunks could not be embedded")
+    assert db.scalar(select(Chunk.embedding)) is None
+
+
+def test_worker_reads_chunk_text_only_for_its_embed_task(client, ana, worker):
+    holder, other = worker("w1"), worker("w2")
+    upload(client, ana)
+    run(client, holder, EXTRACT, {"pages": [page(1, "chunk text for embedding")]})
+    task = client.post("/api/worker/tasks/claim", json=EMBED, headers=holder).json()
+    assert set(task["payload"]) == {"model", "prefix", "chunk_ids"}  # ids only, no text
+    url = f"/api/worker/tasks/{task['id']}/chunks"
+    assert client.get(url, headers=other).status_code == 409
+    [chunk] = client.get(url, headers=holder).json()["chunks"]
+    assert chunk["text"] == "chunk text for embedding"

@@ -5,12 +5,13 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException, Response, status
 from fastapi.responses import FileResponse
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app import queue, storage
 from app.api.deps import CurrentWorker, SettingsDep
 from app.db import SessionDep
-from app.models import Task, Worker
+from app.models import Chunk, Task, Worker
 from app.schemas import ClaimIn, CompleteIn, FailIn, HeartbeatIn, HeartbeatOut, TaskOut
 
 # Results such as an embedding batch can be large; anything bigger is refused unread.
@@ -80,3 +81,21 @@ def task_file(
     if path is None or not path.is_file():
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Task has no stored file")
     return FileResponse(path, media_type="application/octet-stream")
+
+
+@router.get("/tasks/{task_id}/chunks")
+def task_chunks(task_id: int, worker: CurrentWorker, session: SessionDep) -> dict[str, Any]:
+    """The text of the chunks an EMBED task covers, in payload order. Holders only.
+
+    Payloads carry chunk ids, not text, because admins can list task payloads.
+    """
+    task = _held(session, worker, task_id)
+    ids = task.payload.get("chunk_ids") or []
+    rows = dict(
+        session.execute(
+            select(Chunk.id, Chunk.text).where(
+                Chunk.id.in_(ids), Chunk.document_id == task.document_id
+            )
+        ).all()
+    )
+    return {"chunks": [{"id": i, "text": rows[i]} for i in ids if i in rows]}

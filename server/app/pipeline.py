@@ -1,16 +1,20 @@
-"""Ingestion pipeline: EXTRACT, then one OCR task per scanned page, then chunks. Then ready.
+"""Ingestion pipeline: EXTRACT, one OCR task per scanned page, chunking, EMBED batches. Ready.
 
 Runs as a queue finish hook, inside the transaction that finishes the task. The document row
 is locked first, so two OCR tasks finishing at once cannot both (or neither) finalize it.
 """
 
+from typing import Annotated
+
 from pydantic import BaseModel, Field, TypeAdapter, ValidationError
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
 
 from app import queue
 from app.chunking import chunk_pages
+from app.core.config import get_settings
 from app.models import (
+    EMBEDDING_DIM,
     Capability,
     Chunk,
     Document,
@@ -28,6 +32,21 @@ class ExtractedPage(BaseModel):
 
 
 _pages_adapter = TypeAdapter(list[ExtractedPage])
+
+Vector = Annotated[
+    list[Annotated[float, Field(allow_inf_nan=False)]],
+    Field(min_length=EMBEDDING_DIM, max_length=EMBEDDING_DIM),
+]
+
+
+class EmbedResult(BaseModel):
+    model: str
+    embeddings: list[Vector]
+
+
+def embed_payload(model: str, prefix: str, **what: object) -> dict[str, object]:
+    """EMBED payload: chunk_ids (the worker fetches their text) or texts (a query)."""
+    return {"model": model, "prefix": prefix, **what}
 
 
 def start(session: Session, document: Document) -> Task:
@@ -68,6 +87,8 @@ def _scrub(task: Task) -> None:
         task.result = {"pages": len(pages) if isinstance(pages, list) else 0}
     elif task.type == Capability.OCR:
         task.result = {"page": task.payload.get("page")}
+    elif task.type == Capability.EMBED:
+        task.result = {"embeddings": len(task.payload.get("chunk_ids", []))}
 
 
 def _advance(session: Session, task: Task) -> None:
@@ -94,6 +115,8 @@ def _advance(session: Session, task: Task) -> None:
             page.text = _clean(text)
         else:
             _note(document, f"OCR failed on page {task.payload['page']}")
+    elif task.type == Capability.EMBED:
+        _store_embeddings(session, document, task)
 
     session.flush()
     outstanding = session.scalar(
@@ -105,7 +128,33 @@ def _advance(session: Session, task: Task) -> None:
         )
     )
     if outstanding == 0:
-        _finalize(session, document)
+        if task.type == Capability.EMBED:
+            _settle(document, DocumentStatus.READY, document.error)
+        else:
+            _chunk_and_embed(session, document)
+
+
+def _store_embeddings(session: Session, document: Document, task: Task) -> None:
+    ids = task.payload["chunk_ids"]
+    try:
+        result = EmbedResult.model_validate(task.result) if task.status == TaskStatus.DONE else None
+    except ValidationError:
+        result = None
+    if (
+        result is None
+        or result.model != task.payload["model"]
+        or len(result.embeddings) != len(ids)
+    ):
+        # Keyword search still finds these chunks; only semantic search misses them.
+        _note(document, f"{len(ids)} chunks could not be embedded")
+        return
+    session.execute(
+        update(Chunk),
+        [
+            {"id": chunk_id, "embedding": vector, "embedding_model": result.model}
+            for chunk_id, vector in zip(ids, result.embeddings, strict=True)
+        ],
+    )
 
 
 def _store_pages(
@@ -130,7 +179,7 @@ def _store_pages(
     document.page_count = len(pages)
 
 
-def _finalize(session: Session, document: Document) -> None:
+def _chunk_and_embed(session: Session, document: Document) -> None:
     pages = session.execute(
         select(Page.page_no, Page.text)
         .where(Page.document_id == document.id)
@@ -141,7 +190,7 @@ def _finalize(session: Session, document: Document) -> None:
     if not chunks:
         _settle(document, DocumentStatus.FAILED, "No text found in this document.")
         return
-    session.add_all(
+    rows = [
         Chunk(
             document_id=document.id,
             chunk_index=i,
@@ -150,8 +199,17 @@ def _finalize(session: Session, document: Document) -> None:
             text=c.text,
         )
         for i, c in enumerate(chunks)
-    )
-    _settle(document, DocumentStatus.READY, document.error)
+    ]
+    session.add_all(rows)
+    session.flush()  # assigns chunk ids
+    settings = get_settings()
+    size = settings.embed_batch_size
+    for start in range(0, len(rows), size):
+        ids = [c.id for c in rows[start : start + size]]
+        payload = embed_payload(
+            settings.embedding_model, settings.embed_document_prefix, chunk_ids=ids
+        )
+        queue.enqueue(session, Capability.EMBED, payload, document_id=document.id)
 
 
 def _settle(document: Document, status: DocumentStatus, error: str | None) -> None:

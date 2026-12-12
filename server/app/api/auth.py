@@ -11,7 +11,7 @@ from app.core.config import Settings
 from app.core.security import (
     create_access_token,
     hash_token,
-    new_refresh_token,
+    new_token,
     verify_password,
 )
 from app.db import SessionDep
@@ -38,7 +38,7 @@ def _unauthorized(detail: str) -> HTTPException:
 
 
 def _issue_tokens(session: Session, response: Response, settings: Settings, user: User) -> TokenOut:
-    raw, token_hash = new_refresh_token()
+    raw, token_hash = new_token()
     days = settings.refresh_token_days
     session.add(
         RefreshToken(

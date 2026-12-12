@@ -12,6 +12,8 @@ class Settings(BaseSettings):
     jwt_secret: str = Field(min_length=32)
     access_token_minutes: int = 15
     refresh_token_days: int = 14
+    # Workers heartbeat well inside this; a task whose lease runs out goes back in the queue.
+    task_lease_seconds: int = 60
     # Secure cookies are only sent over HTTPS. Set to false for local http dev only.
     cookie_secure: bool = True
 

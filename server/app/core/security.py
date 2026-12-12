@@ -39,9 +39,9 @@ def decode_access_token(token: str, secret: str) -> uuid.UUID | None:
         return None
 
 
-def new_refresh_token() -> tuple[str, str]:
-    """Return (raw token for the cookie, sha256 hash for the database)."""
-    raw = secrets.token_urlsafe(32)
+def new_token(prefix: str = "") -> tuple[str, str]:
+    """Return (raw token for the client, sha256 hash for the database)."""
+    raw = prefix + secrets.token_urlsafe(32)
     return raw, hash_token(raw)
 
 

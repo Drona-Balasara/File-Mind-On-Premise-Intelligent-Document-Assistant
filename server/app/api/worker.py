@@ -53,13 +53,13 @@ def claim(body: ClaimIn, worker: CurrentWorker, session: SessionDep, settings: S
 
 @router.post("/tasks/{task_id}/complete", status_code=status.HTTP_204_NO_CONTENT)
 def complete(task_id: int, body: CompleteIn, worker: CurrentWorker, session: SessionDep) -> None:
-    queue.complete(_held(session, worker, task_id), body.result)
+    queue.complete(session, _held(session, worker, task_id), body.result)
     session.commit()
 
 
 @router.post("/tasks/{task_id}/fail", status_code=status.HTTP_204_NO_CONTENT)
 def fail(task_id: int, body: FailIn, worker: CurrentWorker, session: SessionDep) -> None:
-    queue.fail(_held(session, worker, task_id), body.error, retryable=body.retryable)
+    queue.fail(session, _held(session, worker, task_id), body.error, retryable=body.retryable)
     session.commit()
 
 

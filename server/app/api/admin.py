@@ -6,7 +6,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app import queue
+from app import pipeline, queue
 from app.api.deps import AdminUser, require_admin
 from app.audit import record
 from app.core.security import hash_password, new_token
@@ -150,6 +150,7 @@ def retry_task(task_id: int, request: Request, admin: AdminUser, session: Sessio
     if task.status != TaskStatus.DEAD:
         raise HTTPException(status.HTTP_409_CONFLICT, "Only dead tasks can be retried")
     queue.retry_dead(task)
+    pipeline.reopen(session, task)
     record(session, "task.retry", request=request, actor_id=admin.id, target=str(task.id))
     session.commit()
     return TaskOut.model_validate(task)

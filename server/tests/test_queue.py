@@ -121,9 +121,9 @@ def test_fail_retries_until_attempts_run_out(db, make_worker):
     task = queue.enqueue(db, Capability.OCR, max_attempts=2)
     db.commit()
 
-    queue.fail(queue.claim_next(db, w, ALL, LEASE), "boom", retryable=True)
+    queue.fail(db, queue.claim_next(db, w, ALL, LEASE), "boom", retryable=True)
     assert task.status == TaskStatus.QUEUED
-    queue.fail(queue.claim_next(db, w, ALL, LEASE), "boom again", retryable=True)
+    queue.fail(db, queue.claim_next(db, w, ALL, LEASE), "boom again", retryable=True)
     assert (task.status, task.error) == (TaskStatus.DEAD, "boom again")
 
     queue.retry_dead(task)
@@ -134,7 +134,7 @@ def test_non_retryable_failure_is_dead_at_once(db, make_worker):
     w = make_worker("w1")
     task = queue.enqueue(db, Capability.OCR)
     db.commit()
-    queue.fail(queue.claim_next(db, w, ALL, LEASE), "corrupt file", retryable=False)
+    queue.fail(db, queue.claim_next(db, w, ALL, LEASE), "corrupt file", retryable=False)
     assert task.status == TaskStatus.DEAD
 
 

@@ -1,9 +1,11 @@
 """Postgres task queue: claim with SKIP LOCKED, leases extended by heartbeat, bounded retries.
 
 Functions here change the session but never commit: the caller owns the transaction.
+Code that must react when a task finishes (done or dead) registers with @on_finish.
 """
 
-from collections.abc import Iterable
+import uuid
+from collections.abc import Callable, Iterable
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -11,6 +13,20 @@ from sqlalchemy import ColumnElement, case, select, update
 from sqlalchemy.orm import Session
 
 from app.models import Capability, Task, TaskStatus, Worker, WorkerState
+
+FinishHook = Callable[[Session, Task], None]
+_finish_hooks: list[FinishHook] = []
+
+
+def on_finish(hook: FinishHook) -> FinishHook:
+    """Register a hook run in the same transaction whenever a task becomes done or dead."""
+    _finish_hooks.append(hook)
+    return hook
+
+
+def _finished(session: Session, task: Task) -> None:
+    for hook in _finish_hooks:
+        hook(session, task)
 
 
 def enqueue(
@@ -20,12 +36,14 @@ def enqueue(
     *,
     priority: int = 10,
     max_attempts: int = 3,
+    document_id: uuid.UUID | None = None,
 ) -> Task:
     task = Task(
         type=capability,
         payload=payload or {},
         priority=priority,
         max_attempts=max_attempts,
+        document_id=document_id,
     )
     session.add(task)
     return task
@@ -51,7 +69,7 @@ def _requeue(session: Session, ids: list[int], now: datetime, error: str) -> int
     if not ids:
         return 0
     out_of_attempts = Task.attempts >= Task.max_attempts
-    session.execute(
+    changed = session.scalars(
         update(Task)
         .where(Task.id.in_(ids))
         .values(
@@ -61,7 +79,11 @@ def _requeue(session: Session, ids: list[int], now: datetime, error: str) -> int
             lease_until=None,
             error=error,
         )
-    )
+        .returning(Task)
+    ).all()
+    for task in changed:
+        if task.status == TaskStatus.DEAD:
+            _finished(session, task)
     return len(ids)
 
 
@@ -117,22 +139,24 @@ def leased_task(session: Session, worker: Worker, task_id: int) -> Task | None:
     )
 
 
-def complete(task: Task, result: dict[str, Any]) -> None:
+def complete(session: Session, task: Task, result: dict[str, Any]) -> None:
     task.status = TaskStatus.DONE
     task.result = result
     task.lease_until = None
     task.finished_at = datetime.now(UTC)
+    _finished(session, task)
 
 
-def fail(task: Task, error: str, *, retryable: bool) -> None:
+def fail(session: Session, task: Task, error: str, *, retryable: bool) -> None:
+    task.error = error
+    task.lease_until = None
     if retryable and task.attempts < task.max_attempts:
         task.status = TaskStatus.QUEUED
         task.worker_id = None
     else:
         task.status = TaskStatus.DEAD
         task.finished_at = datetime.now(UTC)
-    task.error = error
-    task.lease_until = None
+        _finished(session, task)
 
 
 def heartbeat(

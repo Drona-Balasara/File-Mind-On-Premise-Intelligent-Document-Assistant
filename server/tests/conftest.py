@@ -50,7 +50,8 @@ def engine() -> Iterator[Engine]:
 @pytest.fixture
 def db(engine: Engine) -> Iterator[Session]:
     with engine.begin() as conn:
-        conn.execute(text("TRUNCATE users, refresh_tokens, audit_log RESTART IDENTITY CASCADE"))
+        tables = "users, refresh_tokens, audit_log, workers, tasks"
+        conn.execute(text(f"TRUNCATE {tables} RESTART IDENTITY CASCADE"))
     with Session(engine, expire_on_commit=False) as session:
         yield session
 

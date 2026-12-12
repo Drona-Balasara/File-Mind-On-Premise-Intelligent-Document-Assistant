@@ -17,7 +17,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     engine.dispose()
 
 
-app = FastAPI(title="File Mind Main Server", version="0.1.0", lifespan=lifespan)
+app = FastAPI(title="File Mind Main Server", version="0.2.0", lifespan=lifespan)
 app.include_router(auth.router)
 app.include_router(admin.router)
 

@@ -8,7 +8,7 @@ import time
 from typing import Any
 
 from filemind_worker import ollama
-from filemind_worker.capabilities import TaskContext, capability
+from filemind_worker.capabilities import PermanentError, TaskContext, capability
 
 PROGRESS_SECONDS = 0.25  # how often the answer so far goes to the server
 # Conservative: English averages about 4 characters per token, many languages fewer.
@@ -47,4 +47,7 @@ def generate(payload: dict[str, Any], ctx: TaskContext) -> dict[str, Any]:
         if time.monotonic() - last >= PROGRESS_SECONDS:
             ctx.post("progress", {"answer": answer})
             last = time.monotonic()
+    if not answer.strip():
+        # Thinking counts toward max_tokens: a model can spend them all before answering.
+        raise PermanentError("the model wrote no answer; it may have used all its tokens thinking")
     return {"model": _model, "answer": answer}

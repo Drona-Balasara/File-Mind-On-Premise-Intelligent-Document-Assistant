@@ -44,6 +44,14 @@ class Agent:
             log.info("Ollama at %s has %s", settings.ollama_url, settings.embedding_model)
         if "GENERATE" in settings.capability_list:
             ollama.check_model(settings.generation_model)
+            if settings.generation_think and not ollama.supports_thinking(
+                settings.generation_model
+            ):
+                # Ollama would refuse every chat with think on: fail now, not per question.
+                raise ValueError(
+                    f"{settings.generation_model} cannot think: "
+                    "set FILEMIND_WORKER_GENERATION_THINK=false"
+                )
             generate.configure(
                 settings.generation_model,
                 settings.generation_num_ctx,

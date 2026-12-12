@@ -35,6 +35,12 @@ def check_model(model: str) -> None:
         raise ValueError(f"Ollama has no model {model!r}. Run: ollama pull {model}")
 
 
+def supports_thinking(model: str) -> bool:
+    r = _http().post("/api/show", json={"model": model})
+    r.raise_for_status()
+    return "thinking" in r.json().get("capabilities", [])
+
+
 def load(model: str, options: dict[str, Any]) -> None:
     """Load a chat model and keep it loaded. Options must match the chats', or Ollama reloads."""
     body = {"model": model, "keep_alive": -1, "options": options}

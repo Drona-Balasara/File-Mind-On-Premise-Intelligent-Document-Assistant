@@ -72,6 +72,10 @@ class FakeServer:
 def ollama_route(server: FakeServer, request: httpx.Request) -> httpx.Response:
     if request.url.path == "/api/tags":
         return httpx.Response(200, json={"models": [{"name": n} for n in server.ollama_models]})
+    if request.url.path == "/api/show":
+        model = json.loads(request.content)["model"]
+        caps = ["completion", "thinking"] if model.startswith("qwen") else ["completion"]
+        return httpx.Response(200, json={"capabilities": caps})
     if request.url.path in ("/api/generate", "/api/chat"):
         body = json.loads(request.content)
         server.ollama_calls.append((request.url.path, body))
@@ -342,3 +346,26 @@ def test_generate_refuses_a_context_too_small_for_the_prompt():
     )
     with pytest.raises(ValueError, match="raise FILEMIND_WORKER_GENERATION_NUM_CTX"):
         Agent(settings, transport=httpx.MockTransport(FakeServer()))
+
+
+def test_generate_with_no_answer_fails_without_retries():
+    server = FakeServer([task(42, "GENERATE", {"query_id": "q"})])
+    server.chat_pieces = []  # the model spent every token thinking
+    make_agent(server, caps="GENERATE").run_once()
+    [(_, outcome, body)] = server.reports
+    assert (outcome, body["retryable"]) == ("fail", False)
+    assert "used all its tokens thinking" in body["error"]
+
+
+def test_thinking_on_a_model_that_cannot_think_is_refused_at_start():
+    server = FakeServer()
+    server.ollama_models.append("llama3.2:3b")
+    settings = Settings(
+        server_url="http://server",
+        token="fmw_good",
+        capabilities="GENERATE",
+        ollama_url="http://ollama",
+        generation_model="llama3.2:3b",
+    )
+    with pytest.raises(ValueError, match="GENERATION_THINK=false"):
+        Agent(settings, transport=httpx.MockTransport(server))

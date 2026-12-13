@@ -5,11 +5,11 @@
   list-style: none;
 }
 
-.history li + li {
+.history > li + li {
   border-top: 1px dashed var(--grid-dot);
 }
 
-.history summary {
+.history > li > details > summary {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
@@ -24,11 +24,28 @@
   overflow-wrap: anywhere;
 }
 
+/* A flex summary loses the browser's disclosure triangle: draw one, so an item looks openable. */
+.history > li > details > summary::-webkit-details-marker {
+  display: none;
+}
+
+.history-question::before {
+  content: '▸';
+  display: inline-block;
+  width: 1.1em;
+  color: var(--primary);
+  transition: transform 0.15s;
+}
+
+.history > li > details[open] > summary .history-question::before {
+  transform: rotate(90deg);
+}
+
 .history time {
   font-size: 0.9rem;
   white-space: nowrap;
 }
 
-.history details[open] {
+.history > li > details[open] {
   padding-bottom: var(--space-4);
 }

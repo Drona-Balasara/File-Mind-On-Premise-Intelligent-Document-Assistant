@@ -1,4 +1,4 @@
-import { type ReactNode, useLayoutEffect, useRef } from 'react'
+import { type ReactNode, useId, useLayoutEffect, useRef } from 'react'
 import { Button, Island } from './sketch'
 
 type ConfirmProps = {
@@ -27,6 +27,7 @@ export function Confirm({
   cancelLabel = 'Cancel',
 }: ConfirmProps) {
   const dialog = useRef<HTMLDialogElement>(null)
+  const titleId = useId() // a page can hold two boxes: each is named by its own title
 
   // A layout effect: the box closes before the next paint, never showing emptied text.
   useLayoutEffect(() => {
@@ -39,7 +40,7 @@ export function Confirm({
     <dialog
       ref={dialog}
       className="confirm"
-      aria-labelledby="confirm-title"
+      aria-labelledby={titleId}
       onCancel={(e) => {
         e.preventDefault() // Esc: let the page decide, so open stays the one truth
         onCancel()
@@ -49,7 +50,7 @@ export function Confirm({
       }}
     >
       <Island seed="confirm-island" className="stack">
-        <h2 id="confirm-title">{title}</h2>
+        <h2 id={titleId}>{title}</h2>
         <div className="confirm-body">{children}</div>
         <div className="row">
           {cancelLabel !== null && (

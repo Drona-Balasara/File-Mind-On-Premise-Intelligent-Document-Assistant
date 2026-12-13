@@ -26,6 +26,11 @@ services:
   api:
     build: ../server
     restart: unless-stopped
+    # Any other server setting (FILEMIND_RATE_..., see server/app/core/config.py) can go in
+    # deploy/.env too.
+    env_file:
+      - path: .env
+        required: false
     environment:
       FILEMIND_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-filemind}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-filemind}
       # Unset, the API refuses to start and says why: it needs 32 characters or more.

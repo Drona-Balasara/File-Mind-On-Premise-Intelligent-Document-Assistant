@@ -1,6 +1,6 @@
 // The live Cluster Map: the Main Server and its workers as a hand-drawn Excalidraw scene,
 // view only, rebuilt from the heartbeats every few seconds. Arrows are tasks in flight.
-import { convertToExcalidrawElements, Excalidraw, MainMenu } from '@excalidraw/excalidraw'
+import { convertToExcalidrawElements, Excalidraw } from '@excalidraw/excalidraw'
 import '@excalidraw/excalidraw/index.css'
 import { useEffect, useRef, useState } from 'react'
 import { admin, type Stats, type Worker } from '../api'
@@ -155,7 +155,8 @@ export default function ClusterMap() {
           </li>
         ))}
       </ul>
-      <div className="cluster-canvas" aria-hidden="true">
+      {/* Not aria-hidden: its zoom buttons take focus, so they must keep their names. */}
+      <div className="cluster-canvas">
         <Excalidraw
           excalidrawAPI={setApi}
           viewModeEnabled
@@ -163,12 +164,7 @@ export default function ClusterMap() {
           theme={dark() ? 'dark' : 'light'}
           name="File Mind cluster"
           UIOptions={{ canvasActions: { loadScene: false, saveToActiveFile: false, export: false, clearCanvas: false } }}
-        >
-          {/* Only saving a picture: the default menu and help link to Excalidraw's own sites. */}
-          <MainMenu>
-            <MainMenu.DefaultItems.SaveAsImage />
-          </MainMenu>
-        </Excalidraw>
+        />
       </div>
       <p className="muted note">Redrawn from the workers' heartbeats every 3 s. Scroll or pinch to move around.</p>
     </div>

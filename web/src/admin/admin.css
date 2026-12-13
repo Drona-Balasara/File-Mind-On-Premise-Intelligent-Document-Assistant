@@ -400,3 +400,10 @@
   border-radius: 8px;
   overflow: hidden;
 }
+
+/* Only the zoom buttons stay. Excalidraw's menu button has no name for screen readers, and
+   its menu and help lead to Excalidraw's own sites. */
+.cluster-canvas .excalidraw .main-menu-trigger,
+.cluster-canvas .excalidraw .help-icon {
+  display: none;
+}

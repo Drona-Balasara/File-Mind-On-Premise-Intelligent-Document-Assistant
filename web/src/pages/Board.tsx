@@ -16,6 +16,10 @@ type Elements = Parameters<NonNullable<Parameters<typeof Excalidraw>[0]['onChang
 
 const dark = () => matchMedia('(prefers-color-scheme: dark)').matches
 
+// The save each board started when it was left. Opening the board again waits for it, or the
+// board would load without the last strokes and its next save would look like a conflict.
+const leaving = new Map<string, Promise<void>>()
+
 /** A sticky note under everything already drawn: the question as its title, then the answer. */
 function noteElements(note: SketchNote, below: Elements) {
   const live = below.filter((e) => !e.isDeleted)
@@ -53,7 +57,7 @@ export default function Board() {
 
   useEffect(() => {
     let stale = false // a newer load took over: do not add or save the note twice
-    Promise.all([getDocument(id), getBoard(id)]).then(
+    Promise.all([getDocument(id), (leaving.get(id) ?? Promise.resolve()).then(() => getBoard(id))]).then(
       ([d, b]) => {
         if (stale) return
         saver.loaded(b.elements, b.updated_at)
@@ -83,9 +87,9 @@ export default function Board() {
     window.addEventListener('beforeunload', warn)
     return () => {
       window.removeEventListener('beforeunload', warn)
-      saver.now()
+      leaving.set(id, saver.now())
     }
-  }, [saver])
+  }, [id, saver])
 
   const onChange = (elements: Elements) => saver.change(elements.filter((e) => !e.isDeleted))
 

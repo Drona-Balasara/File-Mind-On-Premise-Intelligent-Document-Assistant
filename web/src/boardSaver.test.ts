@@ -125,6 +125,18 @@ describe('boardSaver', () => {
     expect(status.at(-1)).toBe('saved') // never a conflict with itself
   })
 
+  it('lets the board wait for the save that leaving it started', async () => {
+    const server = fakeServer()
+    const saver = boardSaver(server.save, server.load, (s) => status.push(s))
+    saver.change(scene('a'))
+    let settled = false
+    saver.now().then(() => (settled = true))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(settled).toBe(false)
+    await server.calls[0].ok()
+    expect(settled).toBe(true)
+  })
+
   it('builds each save on the last version, and stops when another tab saved first', async () => {
     const server = fakeServer()
     const saver = boardSaver(server.save, server.load, (s) => status.push(s))

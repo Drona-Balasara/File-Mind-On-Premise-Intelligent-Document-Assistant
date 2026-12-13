@@ -35,7 +35,7 @@ def set_model(client, admin, capability, tag):
     return client.put(f"{MODELS}/{capability}", json={"tag": tag}, headers=admin)
 
 
-def test_defaults_and_validation(client, admin, make_user, login):
+def test_defaults_and_validation(client, admin, worker, make_user, login):
     assert client.get(MODELS, headers=admin).json() == [
         {"capability": "EMBED", "tag": None, "default_tag": "nomic-embed-text"},
         {"capability": "GENERATE", "tag": None, "default_tag": None},
@@ -45,6 +45,7 @@ def test_defaults_and_validation(client, admin, make_user, login):
     assert set_model(client, admin, "EMBED", "other-embed").status_code == 404
     for bad in ("", "-rm", "a b", "x;y", "a" * 201):
         assert set_model(client, admin, "GENERATE", bad).status_code == 422, bad
+    worker("pc", ["GENERATE"], ["hf.co/org/repo:Q4_K_M"])
     assert set_model(client, admin, "GENERATE", "hf.co/org/repo:Q4_K_M").status_code == 200
     make_user("ana@corp.lan")
     employee = login("ana@corp.lan")
@@ -97,12 +98,23 @@ def test_a_requeued_answer_takes_the_chat_model_chosen_now(client, db, admin, wo
     ]
 
 
-def test_questions_need_a_worker_with_the_chosen_model(client, admin, worker, make_user, login):
+def test_a_chat_model_no_online_worker_has_is_refused(client, db, admin, worker):
     worker("gpu-pc", ["GENERATE"], ["qwen3.5:4b"])
+    r = set_model(client, admin, "GENERATE", "qwen3.5:4B")  # a typo
+    assert r.status_code == 409
+    assert "ollama pull qwen3.5:4B" in r.json()["detail"]
+    assert not db.scalars(select(AuditLog).where(AuditLog.action == "model.set")).all()
+    assert set_model(client, admin, "GENERATE", "qwen3.5:4b").status_code == 200
+
+
+def test_questions_need_a_worker_with_the_chosen_model(client, db, admin, worker, make_user, login):
+    worker("gpu-pc", ["GENERATE"], ["qwen3.5:4b"])
+    big = worker("big-pc", ["GENERATE"], ["big:70b", "qwen3.5:4b"])
     make_user("ana@corp.lan")
     ana = login("ana@corp.lan")
     set_model(client, admin, "GENERATE", "big:70b")
+    assert client.post("/api/queries", json={"question": "hi?"}, headers=ana).status_code == 200
+    # big-pc's Ollama loses the model: no online worker has it any more.
+    body = {"capabilities": ["GENERATE"], "metrics": {"models": ["qwen3.5:4b"]}}
+    client.post("/api/worker/heartbeat", json=body, headers=big)
     assert client.post("/api/queries", json={"question": "hi?"}, headers=ana).status_code == 503
-    worker("big-pc", ["GENERATE"], ["big:70b", "qwen3.5:4b"])
-    r = client.post("/api/queries", json={"question": "hi?"}, headers=ana)
-    assert r.status_code == 200

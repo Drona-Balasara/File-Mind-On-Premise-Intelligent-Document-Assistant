@@ -301,7 +301,12 @@ def list_models(session: SessionDep, settings: SettingsDep) -> list[ModelSetting
 
 @router.put("/models/{capability}")
 def set_model(
-    capability: Capability, body: ModelIn, request: Request, admin: AdminUser, session: SessionDep
+    capability: Capability,
+    body: ModelIn,
+    request: Request,
+    admin: AdminUser,
+    session: SessionDep,
+    settings: SettingsDep,
 ) -> ModelSetting:
     """Make every worker answer with one chat model, or with its own again (null).
 
@@ -316,6 +321,13 @@ def set_model(
     old = model_tags.chosen(session, capability)
     if body.tag == old:
         return _model_setting(session, capability)
+    lease = timedelta(seconds=settings.task_lease_seconds)  # as when a question is asked
+    if body.tag and not queue.worker_online(session, capability, lease, body.tag):
+        # Else every answer would wait for a worker that may never come: a typo strands them.
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            f"No online worker has {body.tag}. Run ollama pull {body.tag} on a worker first.",
+        )
     if body.tag is None:
         session.execute(ModelConfig.__table__.delete().where(ModelConfig.capability == capability))
     else:

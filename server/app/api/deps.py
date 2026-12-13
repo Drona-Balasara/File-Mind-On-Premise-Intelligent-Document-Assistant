@@ -1,3 +1,4 @@
+import hmac
 from typing import Annotated
 
 from fastapi import Depends, HTTPException, status
@@ -5,7 +6,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
 
 from app.core.config import Settings, get_settings
-from app.core.security import decode_access_token, hash_token
+from app.core.security import decode_access_token, hash_token, password_stamp
 from app.db import SessionDep
 from app.models import Role, User, Worker, WorkerState
 
@@ -18,10 +19,16 @@ def get_current_user(
     settings: SettingsDep,
     creds: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)],
 ) -> User:
-    user_id = decode_access_token(creds.credentials, settings.jwt_secret) if creds else None
-    user = session.get(User, user_id) if user_id else None
-    # Role and active state come from the database, not the token, so changes apply at once.
-    if user is None or not user.is_active:
+    claims = decode_access_token(creds.credentials, settings.jwt_secret) if creds else None
+    user = session.get(User, claims[0]) if claims else None
+    # Role, active state and password come from the database, not the token: changes apply at once.
+    if (
+        user is None
+        or not user.is_active
+        or not hmac.compare_digest(
+            claims[1], password_stamp(user.password_hash, settings.jwt_secret)
+        )
+    ):
         raise HTTPException(
             status.HTTP_401_UNAUTHORIZED,
             "Not authenticated",

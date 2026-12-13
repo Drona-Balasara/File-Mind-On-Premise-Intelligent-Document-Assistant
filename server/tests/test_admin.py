@@ -107,20 +107,21 @@ def test_a_new_password_ends_the_users_sessions(client, make_user, login, db):
     make_user("ana@corp.lan")
     root = login("root@corp.lan")
     ana_id = _user_id(client, root, "ana@corp.lan")
-    login("ana@corp.lan")  # the client now holds ana's refresh cookie
+    ana = login("ana@corp.lan")  # the client now holds ana's refresh cookie
 
     new = "a brand new password"
     assert (
         client.patch(f"{USERS}/{ana_id}", json={"password": new}, headers=root).status_code == 200
     )
     assert client.post("/api/auth/refresh").status_code == 401  # her session is over
+    assert client.get("/api/auth/me", headers=ana).status_code == 401  # and so is her access token
     assert (
         client.post(
             "/api/auth/login", json={"email": "ana@corp.lan", "password": PASSWORD}
         ).status_code
         == 401
     )
-    login("ana@corp.lan", new)
+    assert client.get("/api/auth/me", headers=login("ana@corp.lan", new)).status_code == 200
     [entry] = db.scalars(select(AuditLog).where(AuditLog.action == "user.update"))
     assert entry.detail == {"password_reset": True}
     assert new not in str(entry.detail)

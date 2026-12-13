@@ -12,6 +12,7 @@ from app.core.security import (
     create_access_token,
     hash_token,
     new_token,
+    password_stamp,
     verify_password,
 )
 from app.db import SessionDep
@@ -58,7 +59,12 @@ def _issue_tokens(session: Session, response: Response, settings: Settings, user
     )
     minutes = settings.access_token_minutes
     return TokenOut(
-        access_token=create_access_token(user.id, settings.jwt_secret, minutes),
+        access_token=create_access_token(
+            user.id,
+            password_stamp(user.password_hash, settings.jwt_secret),
+            settings.jwt_secret,
+            minutes,
+        ),
         expires_in=minutes * 60,
     )
 

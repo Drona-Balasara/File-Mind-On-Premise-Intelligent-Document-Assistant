@@ -1,4 +1,5 @@
 import hashlib
+import hmac
 import secrets
 import uuid
 from datetime import UTC, datetime, timedelta
@@ -25,16 +26,27 @@ def verify_password(password_hash: str | None, password: str) -> bool:
     return password_hash is not None
 
 
-def create_access_token(user_id: uuid.UUID, secret: str, minutes: int) -> str:
+def password_stamp(password_hash: str, secret: str) -> str:
+    """Changes with the password, so a new one ends the access tokens issued before it."""
+    return hmac.new(secret.encode(), password_hash.encode(), hashlib.sha256).hexdigest()[:16]
+
+
+def create_access_token(user_id: uuid.UUID, stamp: str, secret: str, minutes: int) -> str:
     now = datetime.now(UTC)
-    claims = {"sub": str(user_id), "iat": now, "exp": now + timedelta(minutes=minutes)}
+    claims = {
+        "sub": str(user_id),
+        "pwd": stamp,
+        "iat": now,
+        "exp": now + timedelta(minutes=minutes),
+    }
     return jwt.encode(claims, secret, algorithm=_ALGORITHM)
 
 
-def decode_access_token(token: str, secret: str) -> uuid.UUID | None:
+def decode_access_token(token: str, secret: str) -> tuple[uuid.UUID, str] | None:
+    """Return (user id, password stamp), or None for a bad, expired or older-format token."""
     try:
         claims = jwt.decode(token, secret, algorithms=[_ALGORITHM], options={"require": ["exp"]})
-        return uuid.UUID(claims["sub"])
+        return uuid.UUID(claims["sub"]), str(claims["pwd"])
     except (jwt.PyJWTError, KeyError, ValueError):
         return None
 

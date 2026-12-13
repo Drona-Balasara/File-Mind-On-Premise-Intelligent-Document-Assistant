@@ -4,7 +4,7 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy import select, update
 
 from app.api.auth import COOKIE, MAX_FAILS_PER_EMAIL
-from app.core.security import create_access_token, hash_token
+from app.core.security import create_access_token, hash_token, password_stamp
 from app.models import AuditLog, RefreshToken
 
 ME = "/api/auth/me"
@@ -50,12 +50,15 @@ def test_login_failures_are_401_and_audited(client, make_user, db):
 
 def test_me_rejects_missing_bad_and_expired_tokens(client, make_user):
     user = make_user("ana@corp.lan")
-    expired = create_access_token(user.id, "test-secret-" + "x" * 32, minutes=-1)
-    forged = create_access_token(user.id, "another-secret-" + "y" * 32, minutes=5)
-    unknown = create_access_token(uuid.uuid4(), "test-secret-" + "x" * 32, minutes=5)
+    secret = "test-secret-" + "x" * 32
+    stamp = password_stamp(user.password_hash, secret)
+    expired = create_access_token(user.id, stamp, secret, minutes=-1)
+    forged = create_access_token(user.id, stamp, "another-secret-" + "y" * 32, minutes=5)
+    unknown = create_access_token(uuid.uuid4(), stamp, secret, minutes=5)
+    old_password = create_access_token(user.id, "0" * 16, secret, minutes=5)
 
     assert client.get(ME).status_code == 401
-    for token in ["garbage", expired, forged, unknown]:
+    for token in ["garbage", expired, forged, unknown, old_password]:
         r = client.get(ME, headers={"Authorization": f"Bearer {token}"})
         assert r.status_code == 401, token
 

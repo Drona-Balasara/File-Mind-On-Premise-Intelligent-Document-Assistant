@@ -206,6 +206,13 @@ select {
   overflow-wrap: anywhere;
 }
 
+/* Keyboard hints mean nothing on a touch screen. */
+@media (hover: none) {
+  .keys-only {
+    display: none;
+  }
+}
+
 .thinking {
   font-size: 1.2rem;
 }

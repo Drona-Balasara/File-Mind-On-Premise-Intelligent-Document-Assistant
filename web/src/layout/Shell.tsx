@@ -84,8 +84,10 @@ export function Shell() {
           </svg>
           <p className="hand">
             Add a document, then ask about it.
-            <br />
-            Press 1, 2 or 3 to switch tools.
+            <span className="keys-only">
+              <br />
+              Press 1, 2 or 3 to switch tools.
+            </span>
           </p>
           <Button seed="hint-ok" variant="quiet" onClick={dismissHint}>
             Got it

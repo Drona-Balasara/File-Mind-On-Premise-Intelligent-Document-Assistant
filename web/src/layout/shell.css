@@ -147,6 +147,13 @@
   width: 100%;
 }
 
+/* A touch screen has no 1, 2, 3 keys to press. */
+@media (hover: none) {
+  .tool kbd {
+    display: none;
+  }
+}
+
 @media (max-width: 760px) {
   .topbar {
     grid-template-columns: 1fr;

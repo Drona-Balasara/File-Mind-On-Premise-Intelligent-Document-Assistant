@@ -101,7 +101,7 @@ export function Ask() {
                 Stop
               </Button>
             )}
-            <span className="muted">Enter to ask, Shift+Enter for a new line</span>
+            <span className="muted keys-only">Enter to ask, Shift+Enter for a new line</span>
           </div>
         </form>
       </Island>

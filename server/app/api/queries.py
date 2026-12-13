@@ -17,6 +17,7 @@ from app import answers, audit, model_tags, queue, retrieval
 from app.api.deps import CurrentUser, SettingsDep
 from app.db import SessionDep
 from app.models import Capability, Query, QueryStatus
+from app.ratelimit import per_minute
 from app.schemas import AskIn, QueryOut
 
 router = APIRouter(prefix="/api/queries", tags=["queries"])
@@ -63,7 +64,7 @@ def _create_query(
     return QueryOut.model_validate(query, from_attributes=True)
 
 
-@router.post("", response_class=EventSourceResponse)
+@router.post("", response_class=EventSourceResponse, dependencies=[per_minute("questions")])
 async def ask(
     first: Annotated[QueryOut, Depends(_create_query)], request: Request, settings: SettingsDep
 ) -> AsyncIterator[ServerSentEvent]:

@@ -27,6 +27,7 @@ from app.models import (
     Task,
     User,
 )
+from app.ratelimit import per_minute
 from app.schemas import BoardIn, BoardOut, DocumentOut, SummaryOut
 
 log = logging.getLogger(__name__)
@@ -48,7 +49,7 @@ def _existing(session: Session, user: User, sha256: str) -> Document | None:
     return session.scalar(query)
 
 
-@router.post("", status_code=status.HTTP_201_CREATED)
+@router.post("", status_code=status.HTTP_201_CREATED, dependencies=[per_minute("uploads")])
 def upload(
     file: UploadFile,
     request: Request,
@@ -129,7 +130,11 @@ def _summary_out(summary: Summary) -> SummaryOut:
     )
 
 
-@router.post("/{document_id}/summary", status_code=status.HTTP_202_ACCEPTED)
+@router.post(
+    "/{document_id}/summary",
+    status_code=status.HTTP_202_ACCEPTED,
+    dependencies=[per_minute("summaries")],
+)
 def summarize(
     document_id: uuid.UUID, user: CurrentUser, session: SessionDep, settings: SettingsDep
 ) -> SummaryOut:

@@ -1,7 +1,10 @@
 import { lazy, Suspense, useEffect, useRef } from 'react'
 import { createBrowserRouter, createRoutesFromElements, Navigate, Route, RouterProvider } from 'react-router'
+import { Audit } from './admin/Audit'
 import { Dashboard } from './admin/Dashboard'
+import { Models } from './admin/Models'
 import { Tasks } from './admin/Tasks'
+import { Users } from './admin/Users'
 import { Workers } from './admin/Workers'
 import { AuthProvider, useAuth } from './auth'
 import { Shell } from './layout/Shell'
@@ -66,6 +69,9 @@ const router = createBrowserRouter(
         <Route path="dashboard" element={<Dashboard />} />
         <Route path="workers" element={<Workers />} />
         <Route path="tasks" element={<Tasks />} />
+        <Route path="users" element={<Users />} />
+        <Route path="models" element={<Models />} />
+        <Route path="audit" element={<Audit />} />
       </Route>
       <Route path="*" element={<Navigate to="/app/documents" replace />} />
     </>,

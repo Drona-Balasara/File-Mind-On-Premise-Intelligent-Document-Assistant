@@ -15,7 +15,7 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import Select, select
+from sqlalchemy import Select, func, select
 from sqlalchemy.orm import Session
 
 from app import queue
@@ -43,8 +43,8 @@ def start(session: Session, document: Document) -> Summary | None:
 
     Returns None when the document has no text. The caller locks out a second start.
     """
-    chunks = session.execute(
-        select(Chunk.id, Chunk.text, Chunk.page_start, Chunk.page_end)
+    chunks = session.execute(  # lengths, not texts: workers fetch the text per part
+        select(Chunk.id, func.length(Chunk.text).label("size"), Chunk.page_start, Chunk.page_end)
         .where(Chunk.document_id == document.id)
         .order_by(Chunk.chunk_index)
     ).all()
@@ -57,9 +57,9 @@ def start(session: Session, document: Document) -> Summary | None:
     # Chunks are sized in words, so text without spaces (Chinese, Japanese, Thai) can make
     # one longer than a part. It is cut into pieces, so no part is ever cut short.
     pieces = [
-        {"id": c.id, "start": at, "end": min(at + PART_CHARS, len(c.text)), "chunk": c}
+        {"id": c.id, "start": at, "end": min(at + PART_CHARS, c.size), "chunk": c}
         for c in chunks
-        for at in range(0, len(c.text) or 1, PART_CHARS)
+        for at in range(0, c.size or 1, PART_CHARS)
     ]
     parts = [
         {

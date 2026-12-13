@@ -113,11 +113,12 @@ def test_parts_go_to_several_workers_and_are_combined(client, db, ana, worker):
 def test_a_chunk_longer_than_a_part_is_cut_into_parts(client, db, ana, worker):
     user, headers = ana
     # Text without spaces is one "word" per line, so one chunk can hold 30,000 characters.
-    doc = add_doc(db, user, "notes-ja.txt", ["a" * 12_000 + "b" * 12_000 + "c" * 6_000])
+    # Characters, not bytes: each of these takes 3 bytes in UTF-8.
+    doc = add_doc(db, user, "notes-ja.txt", ["あ" * 12_000 + "い" * 12_000 + "う" * 6_000])
     gpu = worker("gpu-pc")
     assert client.post(url(doc), headers=headers).json()["parts"] == 3
     bodies = [user_text(client, gpu, claim(client, gpu)).split(":\n", 1)[1] for _ in range(3)]
-    assert bodies == ["a" * 12_000, "b" * 12_000, "c" * 6_000]  # all of it, none cut short
+    assert bodies == ["あ" * 12_000, "い" * 12_000, "う" * 6_000]  # all of it, none cut short
 
 
 def test_a_short_document_is_summarized_in_one_step(client, db, ana, worker):

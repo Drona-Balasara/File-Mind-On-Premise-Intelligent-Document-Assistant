@@ -170,8 +170,8 @@ def test_heartbeat_reports_capabilities_metrics_and_running_task():
 
 
 def test_unknown_capability_is_refused_at_start():
-    with pytest.raises(ValueError, match="no handler for capabilities: SUMMARIZE"):
-        make_agent(FakeServer(), caps="EXTRACT,SUMMARIZE")
+    with pytest.raises(ValueError, match="no handler for capabilities: TRANSLATE"):
+        make_agent(FakeServer(), caps="EXTRACT,TRANSLATE")
 
 
 def test_run_stops_when_asked():
@@ -320,6 +320,18 @@ def test_generate_streams_progress_then_completes(monkeypatch):
     assert chat["messages"] == [{"role": "user", "content": "Q?"}]
     assert chat["think"] is True
     assert server.prompt_queries == ["max_chars=36864"]  # (16384 - 4096) tokens * 3 chars
+
+
+def test_summarize_writes_without_thinking():
+    server = FakeServer([task(44, "SUMMARIZE", {"summary_id": "s", "part": 0})])
+    make_agent(server, caps="SUMMARIZE").run_once()
+    assert server.reports == [
+        (44, "complete", {"result": {"model": "qwen3.5:4b", "summary": "You get 24 days [1]."}})
+    ]
+    (_, chat) = server.ollama_calls[-1]
+    assert chat["think"] is False
+    assert chat["options"] == {"num_ctx": 16384, "num_predict": 4096}
+    assert server.prompt_queries == ["max_chars=36864"]
 
 
 def test_generate_stops_when_the_asker_stops_even_while_the_model_thinks(monkeypatch):

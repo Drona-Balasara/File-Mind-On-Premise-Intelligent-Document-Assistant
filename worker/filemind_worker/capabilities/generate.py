@@ -1,4 +1,5 @@
 """GENERATE: write a cited answer with this PC's chat model, streaming it to the server.
+SUMMARIZE: summarize one part of a document, or combine part summaries, with the same model.
 
 The server sends the prompt (numbered sources and the question). The model is this PC's own
 choice, so a stronger GPU can run a bigger one, unless an admin chose one model for every
@@ -44,11 +45,14 @@ def _can_think(model: str) -> bool:
     return ollama.supports_thinking(model)
 
 
+def _prompt_chars() -> int:
+    """Ask for a prompt that fits, so the model never loses its instructions to truncation."""
+    return (_num_ctx - _max_tokens) * CHARS_PER_TOKEN
+
+
 @capability("GENERATE")
 def generate(payload: dict[str, Any], ctx: TaskContext) -> dict[str, Any]:
-    # Ask for a prompt that fits, so the model never loses its instructions to truncation.
-    budget = (_num_ctx - _max_tokens) * CHARS_PER_TOKEN
-    messages = ctx.get(f"prompt?max_chars={budget}")["messages"]
+    messages = ctx.get(f"prompt?max_chars={_prompt_chars()}")["messages"]
     model = payload.get("model") or _model
     # The admin's model may not think; answering without thinking beats refusing to answer.
     think = _think and (model == _model or _can_think(model))
@@ -63,3 +67,14 @@ def generate(payload: dict[str, Any], ctx: TaskContext) -> dict[str, Any]:
         # Thinking counts toward max_tokens: a model can spend them all before answering.
         raise PermanentError("the model wrote no answer; it may have used all its tokens thinking")
     return {"model": model, "answer": answer}
+
+
+@capability("SUMMARIZE")
+def summarize(payload: dict[str, Any], ctx: TaskContext) -> dict[str, Any]:
+    messages = ctx.get(f"prompt?max_chars={_prompt_chars()}")["messages"]
+    model = payload.get("model") or _model
+    # No thinking: a summary does not need it, and it would cost minutes on every part.
+    text = "".join(ollama.chat_stream(model, messages, options(), think=False))
+    if not text.strip():
+        raise PermanentError("the model wrote no summary")
+    return {"model": model, "summary": text}

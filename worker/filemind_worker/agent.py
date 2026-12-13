@@ -35,17 +35,20 @@ class Agent:
         if "OCR" in settings.capability_list:  # fail at start, not on the first scanned page
             version = ocr.configure(settings.tesseract_cmd, settings.ocr_lang, settings.ocr_dpi)
             log.info("Tesseract %s, languages: %s", version, settings.ocr_lang)
-        if {"EMBED", "GENERATE"} & set(settings.capability_list):
+        chat = {"GENERATE", "SUMMARIZE"} & set(settings.capability_list)
+        if chat or "EMBED" in settings.capability_list:
             ollama.configure(settings.ollama_url, settings.ollama_timeout_seconds, transport)
         # Check and load the models now: a cold load takes seconds a waiting user should not.
         if "EMBED" in settings.capability_list:
             ollama.check_model(settings.embedding_model)
             ollama.embed(settings.embedding_model, ["warm-up"])
             log.info("Ollama at %s has %s", settings.ollama_url, settings.embedding_model)
-        if "GENERATE" in settings.capability_list:
+        if chat:
             ollama.check_model(settings.generation_model)
-            if settings.generation_think and not ollama.supports_thinking(
-                settings.generation_model
+            if (
+                "GENERATE" in chat
+                and settings.generation_think
+                and not ollama.supports_thinking(settings.generation_model)
             ):
                 # Ollama would refuse every chat with think on: fail now, not per question.
                 raise ValueError(
@@ -64,7 +67,7 @@ class Agent:
         self.capabilities = settings.capability_list
         # Sent with each claim: the server gives this PC no tasks of a capability whose model
         # (the embedding model, or the chat model an admin chose) it lacks.
-        self._models = ollama.models() if {"EMBED", "GENERATE"} & set(self.capabilities) else None
+        self._models = ollama.models() if chat or "EMBED" in self.capabilities else None
         # Last file downloaded, by sha256: the OCR tasks of one scan all need the same file.
         self._file_cache: tuple[str, bytes] | None = None
         self.stop = threading.Event()  # set: claim nothing new, exit after the current task

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { type Account, admin, type AuditEntry, type Worker } from '../api'
 import { Button, Island } from '../ui/sketch'
 import './admin.css'
@@ -49,6 +49,7 @@ export function Audit() {
   const [more, setMore] = useState(false)
   const [error, setError] = useState('')
   const [names, setNames] = useState<{ users: Account[]; workers: Worker[] }>({ users: [], workers: [] })
+  const latest = useRef(0) // the last load asked for: an older reply is for filters since changed
 
   useEffect(() => {
     Promise.all([admin.users(), admin.workers()]).then(
@@ -59,6 +60,7 @@ export function Audit() {
 
   const load = useCallback(
     (before?: number) => {
+      const ticket = ++latest.current
       const filters = new URLSearchParams({ limit: String(PAGE) })
       if (kind) filters.set('action', kind)
       if (actor) filters.set('actor_id', actor)
@@ -67,11 +69,12 @@ export function Audit() {
       if (before) filters.set('before', String(before))
       return admin.audit(filters).then(
         (page) => {
+          if (ticket !== latest.current) return
           setEntries((all) => (before ? [...(all ?? []), ...page] : page))
           setMore(page.length === PAGE)
           setError('')
         },
-        (e: Error) => setError(e.message),
+        (e: Error) => ticket === latest.current && setError(e.message),
       )
     },
     [kind, actor, from, to],

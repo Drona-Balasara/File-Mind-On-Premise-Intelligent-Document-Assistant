@@ -153,7 +153,13 @@ def task_prompt(
         summary = summaries.of_task(session, task)
         if summary is None:
             raise HTTPException(status.HTTP_410_GONE, "This summary is no longer being written")
-        return summaries.prompt(session, summary, task.payload["part"], max_chars)
+        messages = summaries.prompt(session, summary, task.payload["part"], max_chars)
+        if messages is None:
+            raise HTTPException(
+                status.HTTP_410_GONE,
+                "The document was read again while it was being summarized. Summarize it again.",
+            )
+        return messages
     return answers.prompt(session, _query_of(session, task), max_chars)
 
 

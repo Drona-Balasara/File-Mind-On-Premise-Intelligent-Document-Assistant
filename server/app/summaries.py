@@ -121,8 +121,11 @@ def of_task(session: Session, task: Task) -> Summary | None:
     return summary if summary is not None and summary.status == SummaryStatus.PENDING else None
 
 
-def prompt(session: Session, summary: Summary, part: int, max_chars: int) -> dict:
-    """The chat messages for one part: its document text, or the summaries it combines."""
+def prompt(session: Session, summary: Summary, part: int, max_chars: int) -> dict | None:
+    """The chat messages for one part: its document text, or the summaries it combines.
+
+    None when the part's chunks are gone: the document was read again meanwhile.
+    """
     entry = summary.parts[part]
     if entry["level"] == 0:
         texts = dict(
@@ -130,7 +133,9 @@ def prompt(session: Session, summary: Summary, part: int, max_chars: int) -> dic
                 select(Chunk.id, Chunk.text).where(Chunk.id.in_(entry["chunk_ids"]))
             ).all()
         )
-        body = "\n\n".join(texts[i] for i in entry["chunk_ids"] if i in texts)
+        if len(texts) < len(entry["chunk_ids"]):
+            return None
+        body = "\n\n".join(texts[i] for i in entry["chunk_ids"])
         ask = _WHOLE if entry.get("final") else _PART
     else:
         body = "\n\n".join(

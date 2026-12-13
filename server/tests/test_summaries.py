@@ -1,11 +1,11 @@
 """Summaries: a document is cut into parts that several workers summarize, then combined."""
 
 import pytest
-from sqlalchemy import select, update
+from sqlalchemy import delete, select, update
 from test_queries import add_doc
 
 from app import summaries
-from app.models import Document, Role, Summary, Task
+from app.models import Chunk, Document, Role, Summary, Task
 
 CLAIM = "/api/worker/tasks/claim"
 
@@ -164,6 +164,23 @@ def test_a_summary_with_no_part_left_to_run_can_start_again(client, db, ana, wor
     assert client.post(url(doc), headers=headers).status_code == 202
     finish(client, gpu, claim(client, gpu), "A memo about lunch.")
     assert client.get(url(doc), headers=headers).json()["status"] == "done"
+
+
+def test_a_summary_fails_when_the_document_is_read_again_meanwhile(client, db, ana, worker):
+    user, headers = ana
+    doc = add_doc(db, user, "scan.pdf", ["Old text of the scan."])
+    gpu = worker("gpu-pc")
+    client.post(url(doc), headers=headers)
+    task = claim(client, gpu)
+    # An admin retried its OCR: the chunks the part names are replaced by new ones.
+    db.execute(delete(Chunk).where(Chunk.document_id == doc.id))
+    db.commit()
+    r = client.get(f"/api/worker/tasks/{task['id']}/prompt", headers=gpu)
+    assert r.status_code == 410  # not an empty part the model would invent a summary for
+    body = {"error": r.json()["detail"], "retryable": False}
+    client.post(f"/api/worker/tasks/{task['id']}/fail", json=body, headers=gpu)
+    out = client.get(url(doc), headers=headers).json()
+    assert out["status"] == "failed" and "Summarize it again" in out["error"]
 
 
 def test_who_can_summarize_what(client, db, ana, worker, make_user, login):

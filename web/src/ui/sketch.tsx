@@ -31,7 +31,7 @@ export function Sketch<T extends ElementType = 'div'>(props: SketchProps<T>) {
     const svg = svgRef.current
     const host = svg?.parentElement
     if (!svg || !host) return
-    let fresh = true // draw in only when the border first appears, never on a resize
+    let shownAt = 0 // when the border first appeared: it draws in during its first second
     let drawnSize = ''
     const draw = () => {
       const { width, height } = host.getBoundingClientRect()
@@ -49,9 +49,12 @@ export function Sketch<T extends ElementType = 'div'>(props: SketchProps<T>) {
         stroke: 'currentColor',
         strokeWidth: 1.4,
       })
-      if (fresh) {
-        fresh = false
+      shownAt ||= performance.now()
+      const age = performance.now() - shownAt
+      if (age < 1000) {
+        // A resize this early (a web font arriving) redraws mid-stroke: carry on from there.
         shape.classList.add('draw-in')
+        shape.style.setProperty('--drawn-for', `${-age}ms`)
         // Each stroke counts as length 1, so one dash pattern draws any size of border.
         for (const path of shape.querySelectorAll('path')) path.setAttribute('pathLength', '1')
       }

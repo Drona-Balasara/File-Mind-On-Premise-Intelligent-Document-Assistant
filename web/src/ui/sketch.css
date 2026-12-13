@@ -21,6 +21,7 @@
     stroke-dasharray: 1;
     stroke-dashoffset: 1;
     animation: sketch-draw 0.45s ease-out both;
+    animation-delay: var(--drawn-for, 0ms);
   }
 
   .island > .sketch-border .draw-in path {

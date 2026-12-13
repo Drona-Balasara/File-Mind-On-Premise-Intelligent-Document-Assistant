@@ -47,6 +47,7 @@ TOPICS = [
     "shift handover",
 ]
 START = time.monotonic()
+PASSWORD_ENV = "FILEMIND_DEMO_PASSWORD"  # noqa: S105 - the variable's name, not a password
 
 
 def say(message: str) -> None:
@@ -108,7 +109,7 @@ class Demo:
 
     def start(self, name: str) -> subprocess.Popen:
         env = {
-            **os.environ,
+            **{k: v for k, v in os.environ.items() if k != PASSWORD_ENV},  # workers never need it
             "FILEMIND_WORKER_SERVER_URL": self.server,
             "FILEMIND_WORKER_TOKEN": self.token(name),
             "FILEMIND_WORKER_CAPABILITIES": CAPABILITIES,
@@ -216,7 +217,7 @@ def main() -> None:
     parser.add_argument("--server", default="http://127.0.0.1:8000")
     parser.add_argument("--admin", required=True, help="an admin's email")
     args = parser.parse_args()
-    password = os.environ.get("FILEMIND_DEMO_PASSWORD") or getpass.getpass("Admin password: ")
+    password = os.environ.get(PASSWORD_ENV) or getpass.getpass("Admin password: ")
     demo = Demo(args.server, args.admin, password)
     try:
         demo.run()

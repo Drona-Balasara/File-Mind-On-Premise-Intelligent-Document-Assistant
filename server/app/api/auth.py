@@ -31,7 +31,6 @@ REUSE_GRACE = timedelta(seconds=10)
 # Failed logins counted from the audit log, so the limit needs no extra store.
 LOGIN_WINDOW = timedelta(minutes=15)
 MAX_FAILS_PER_EMAIL = 10
-MAX_FAILS_PER_IP = 50
 
 
 def _unauthorized(detail: str) -> HTTPException:
@@ -77,7 +76,7 @@ def _find_refresh(session: Session, raw: str | None) -> RefreshToken | None:
     return session.scalar(query.with_for_update())
 
 
-def _login_throttled(session: Session, email: str, ip: str | None) -> bool:
+def _login_throttled(session: Session, email: str, ip: str | None, per_ip: int) -> bool:
     fails = AuditLog.action == "auth.login_failed"
     by_email, by_ip = session.execute(
         select(
@@ -85,7 +84,7 @@ def _login_throttled(session: Session, email: str, ip: str | None) -> bool:
             func.count().filter(AuditLog.ip == ip),
         ).where(fails, AuditLog.at > datetime.now(UTC) - LOGIN_WINDOW)
     ).one()
-    return by_email >= MAX_FAILS_PER_EMAIL or by_ip >= MAX_FAILS_PER_IP
+    return by_email >= MAX_FAILS_PER_EMAIL or 0 < per_ip <= by_ip
 
 
 @router.post("/login")
@@ -99,7 +98,7 @@ def login(
 ) -> TokenOut:
     email = body.email.strip().lower()
     ip = request.client.host if request.client else None
-    if _login_throttled(session, email, ip):
+    if _login_throttled(session, email, ip, settings.login_fails_per_ip):
         # Not audited: throttled attempts must not keep growing the append-only log.
         raise HTTPException(
             status.HTTP_429_TOO_MANY_REQUESTS,

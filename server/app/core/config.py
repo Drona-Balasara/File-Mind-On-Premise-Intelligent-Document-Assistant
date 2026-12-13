@@ -44,6 +44,10 @@ class Settings(BaseSettings):
     rate_searches_per_minute: int = 60
     rate_uploads_per_minute: int = 60
     rate_summaries_per_minute: int = 10
+    # Failed sign-ins from one address in 15 minutes before it must wait; 0 turns this off.
+    # Behind Docker Desktop every client has the same address, so this counts everyone at
+    # once: raise it or turn it off there. 10 failures per email address always apply.
+    login_fails_per_ip: int = 50
     # GET /metrics answers only with this bearer token; unset, it is off (404).
     metrics_token: str | None = None
 

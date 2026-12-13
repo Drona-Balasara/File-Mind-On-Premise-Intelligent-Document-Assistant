@@ -4,6 +4,7 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy import select, update
 
 from app.api.auth import COOKIE, MAX_FAILS_PER_EMAIL
+from app.core.config import get_settings
 from app.core.security import create_access_token, hash_token, password_stamp
 from app.models import AuditLog, RefreshToken
 
@@ -163,3 +164,15 @@ def test_unusable_password_hash_is_a_normal_401(client, make_user, db):
     db.commit()
     r = client.post("/api/auth/login", json={"email": "ana@corp.lan", "password": "anything"})
     assert r.status_code == 401
+
+
+def test_failures_from_one_address_throttle_every_email(client, make_user, monkeypatch):
+    monkeypatch.setattr(get_settings(), "login_fails_per_ip", 3)
+    make_user("ana@corp.lan")
+    for name in ("x", "y", "z"):  # one failure each: under the per-email limit
+        bad = {"email": f"{name}@corp.lan", "password": "wrong password"}
+        assert client.post("/api/auth/login", json=bad).status_code == 401
+    good = {"email": "ana@corp.lan", "password": "correct horse battery"}
+    assert client.post("/api/auth/login", json=good).status_code == 429
+    monkeypatch.setattr(get_settings(), "login_fails_per_ip", 0)  # 0: off
+    assert client.post("/api/auth/login", json=good).status_code == 200

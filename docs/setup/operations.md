@@ -106,6 +106,8 @@ Each person may send, per minute:
 | `FILEMIND_RATE_UPLOADS_PER_MINUTE` | 60, so a dropped folder fits |
 | `FILEMIND_RATE_SUMMARIES_PER_MINUTE` | 10 |
 
+Failed sign-ins have their own limits: 10 per email address, and `FILEMIND_LOGIN_FAILS_PER_IP` (50) per client address, each in 15 minutes. On Docker Desktop every client has the same address: see [server setup](server.md#good-to-know).
+
 Over a limit, File Mind answers "Too many questions in a minute. Try again in 12 s." The web app shows that message. `0` turns a limit off. Uploads are at most 50 MB each (`FILEMIND_MAX_UPLOAD_MB`).
 
 Set any of these in `deploy/.env`, then run `docker compose -f deploy/compose.yaml up -d`.

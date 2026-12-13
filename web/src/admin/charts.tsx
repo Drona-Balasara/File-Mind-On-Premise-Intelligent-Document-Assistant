@@ -142,10 +142,11 @@ export function HoursLine({ id, label, hours }: { id: string; label: string; hou
     if (peakDone > 0) {
       const [px, py] = [x(peak), y(peakDone)]
       add(rc.circle(px, py, 10, { seed: seedOf(`${id}-peak`), stroke: 'currentColor', fill: 'currentColor', fillStyle: 'solid' }), 'series-done')
-      const start: [number, number] = [noteX + (noteX < px ? 100 : 0), noteY + 8]
+      const start: [number, number] = [noteX + 50, noteY + 10]
+      const end: [number, number] = [px + (noteX < px ? -7 : 7), py - 9]
       add(
         rc.curve(
-          [start, [(start[0] + px) / 2, start[1] + 4], [px + (noteX < px ? -6 : 6), py - 10]],
+          [start, [start[0] + (end[0] - start[0]) * 0.25, start[1] + (end[1] - start[1]) * 0.7], end],
           { seed: seedOf(`${id}-arrow`), stroke: 'currentColor', strokeWidth: 1.4, roughness: 1.2 },
         ),
         'annotation',

@@ -58,7 +58,7 @@ export function Shell({ tools, area }: { tools: Tool[]; area: 'app' | 'admin' })
           <ul>
             {tools.map((t) => (
               <li key={t.to}>
-                <NavLink to={t.to} className="tool" aria-keyshortcuts={t.key}>
+                <NavLink to={t.to} className="tool" aria-keyshortcuts={t.key} title={`${t.label} (${t.key})`}>
                   <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false">
                     <path d={t.icon} />
                   </svg>

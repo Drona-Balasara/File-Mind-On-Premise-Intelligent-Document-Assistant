@@ -206,6 +206,11 @@ select {
   overflow-wrap: anywhere;
 }
 
+/* Focus lands here after asking, put there by the app: a heading needs no ring. */
+.question-echo:focus {
+  outline: none;
+}
+
 /* Keyboard hints mean nothing on a touch screen. */
 @media (hover: none) {
   .keys-only {

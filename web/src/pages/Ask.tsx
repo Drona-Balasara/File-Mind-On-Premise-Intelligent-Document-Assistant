@@ -14,8 +14,15 @@ export function Ask() {
   const [state, setState] = useState<State>({ phase: 'idle' })
   const abort = useRef<AbortController | null>(null)
   const form = useRef<HTMLFormElement>(null)
+  const answerTitle = useRef<HTMLHeadingElement>(null)
+  const asking = state.phase === 'asking'
 
   useEffect(() => () => abort.current?.abort(), [])
+  // After asking, focus moves from the question box to the answer: screen readers read it, and
+  // the 1, 2, 3 tool keys work again (they never fire while you type).
+  useEffect(() => {
+    if (asking) answerTitle.current?.focus()
+  }, [asking])
 
   const submit = async (e?: FormEvent<HTMLFormElement>) => {
     e?.preventDefault()
@@ -108,7 +115,7 @@ export function Ask() {
 
       {state.phase !== 'idle' && (
         <Island seed="answer-island" aria-labelledby="answer-title" aria-busy={state.phase === 'asking'}>
-          <h2 id="answer-title" className="question-echo">
+          <h2 id="answer-title" ref={answerTitle} tabIndex={-1} className="question-echo">
             {question}
           </h2>
           {state.phase === 'asking' && !answer && (

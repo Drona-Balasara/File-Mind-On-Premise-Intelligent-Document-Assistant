@@ -5,7 +5,7 @@ from fastapi import FastAPI
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
-from app import logs, pipeline
+from app import logs, metrics, pipeline
 from app.api import admin, auth, documents, queries, search, worker
 from app.core.config import get_settings
 
@@ -35,6 +35,7 @@ app.include_router(worker.router)
 app.include_router(documents.router)
 app.include_router(search.router)
 app.include_router(queries.router)
+app.include_router(metrics.router)
 
 
 @app.get("/api/health")

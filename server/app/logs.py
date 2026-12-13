@@ -15,6 +15,8 @@ from datetime import UTC, datetime
 
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from app import metrics
+
 request_id: ContextVar[str | None] = ContextVar("request_id", default=None)
 _VALID_ID = re.compile(r"[A-Za-z0-9._-]{1,64}")  # nothing that could forge a log line
 _access = logging.getLogger("app.access")
@@ -66,7 +68,7 @@ def setup(as_json: bool) -> None:
 
 
 class RequestLog:
-    """ASGI middleware: give the request an id, return it, and log the request when done."""
+    """ASGI middleware: give the request an id, return it, then log and count the request."""
 
     def __init__(self, app: ASGIApp) -> None:
         self.app = app
@@ -91,6 +93,9 @@ class RequestLog:
         try:
             await self.app(scope, receive, send_with_id)
         finally:
+            seconds = time.perf_counter() - start
+            route = scope.get("route")  # set by the router: /api/documents/{document_id}
+            metrics.observe(scope["method"], getattr(route, "path", None), status, seconds)
             # The path only: query strings can hold what people searched for.
             _access.info(
                 "%s %s %s",
@@ -101,7 +106,7 @@ class RequestLog:
                     "method": scope["method"],
                     "path": scope["path"],
                     "status": status,
-                    "ms": round((time.perf_counter() - start) * 1000, 1),
+                    "ms": round(seconds * 1000, 1),
                 },
             )
             request_id.reset(token)

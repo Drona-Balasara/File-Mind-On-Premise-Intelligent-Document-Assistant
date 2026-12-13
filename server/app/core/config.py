@@ -44,6 +44,8 @@ class Settings(BaseSettings):
     rate_searches_per_minute: int = 60
     rate_uploads_per_minute: int = 60
     rate_summaries_per_minute: int = 10
+    # GET /metrics answers only with this bearer token; unset, it is off (404).
+    metrics_token: str | None = None
 
 
 @lru_cache

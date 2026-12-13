@@ -54,6 +54,25 @@ services:
       api:
         condition: service_healthy
 
+  # Back up or restore the database, files and certificate authority: see backup.sh.
+  backup:
+    image: pgvector/pgvector:1.0.0-pg18 # the database's own pg_dump
+    profiles: [tools] # runs only when asked for
+    entrypoint: ["sh", "/backup.sh"]
+    environment:
+      PGHOST: db
+      PGDATABASE: ${POSTGRES_DB:-filemind}
+      PGUSER: ${POSTGRES_USER:-filemind}
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - ./backup.sh:/backup.sh:ro
+      - ./backups:/backups
+      - files:/data/files
+      - caddy_data:/data/caddy
+    depends_on:
+      db:
+        condition: service_healthy
+
 volumes:
   pgdata:
   files:

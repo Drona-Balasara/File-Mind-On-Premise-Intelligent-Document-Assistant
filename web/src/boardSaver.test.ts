@@ -156,5 +156,13 @@ describe('boardSaver', () => {
     expect(server.calls).toHaveLength(2) // never sent over the other tab's board
     expect(status.at(-1)).toBe('conflict')
     expect(saver.unsaved()).toBe(true) // so leaving the page still warns
+
+    server.stored = { elements: scene('other'), updated_at: 'v-other' }
+    saver.keepMine() // the asker chose this tab's board
+    await vi.advanceTimersByTimeAsync(0)
+    expect(server.calls.at(-1)?.elements).toEqual(scene('a', 'b', 'c', 'd'))
+    expect(server.calls.at(-1)?.base).toBe('v-other')
+    await server.calls.at(-1)?.ok()
+    expect(status.at(-1)).toBe('saved')
   })
 })

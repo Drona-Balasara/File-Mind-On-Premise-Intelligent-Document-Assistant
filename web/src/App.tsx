@@ -1,5 +1,5 @@
 import { lazy, Suspense } from 'react'
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router'
+import { createBrowserRouter, createRoutesFromElements, Navigate, Route, RouterProvider } from 'react-router'
 import { AuthProvider, useAuth } from './auth'
 import { Shell } from './layout/Shell'
 import { Ask } from './pages/Ask'
@@ -15,29 +15,34 @@ function RequireUser() {
   return user ? <Shell /> : <Navigate to="/login" replace />
 }
 
+// A data router: only it lets a page hold back navigation (the board, with unsaved edits).
+const router = createBrowserRouter(
+  createRoutesFromElements(
+    <>
+      <Route path="/login" element={<Login />} />
+      <Route path="/app" element={<RequireUser />}>
+        <Route index element={<Navigate to="documents" replace />} />
+        <Route path="documents" element={<Documents />} />
+        <Route
+          path="documents/:id/board"
+          element={
+            <Suspense fallback={<p className="muted hand">Opening the board…</p>}>
+              <Board />
+            </Suspense>
+          }
+        />
+        <Route path="ask" element={<Ask />} />
+        <Route path="history" element={<History />} />
+      </Route>
+      <Route path="*" element={<Navigate to="/app/documents" replace />} />
+    </>,
+  ),
+)
+
 export default function App() {
   return (
     <AuthProvider>
-      <BrowserRouter>
-        <Routes>
-          <Route path="/login" element={<Login />} />
-          <Route path="/app" element={<RequireUser />}>
-            <Route index element={<Navigate to="documents" replace />} />
-            <Route path="documents" element={<Documents />} />
-            <Route
-              path="documents/:id/board"
-              element={
-                <Suspense fallback={<p className="muted hand">Opening the board…</p>}>
-                  <Board />
-                </Suspense>
-              }
-            />
-            <Route path="ask" element={<Ask />} />
-            <Route path="history" element={<History />} />
-          </Route>
-          <Route path="*" element={<Navigate to="/app/documents" replace />} />
-        </Routes>
-      </BrowserRouter>
+      <RouterProvider router={router} />
     </AuthProvider>
   )
 }

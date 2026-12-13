@@ -96,6 +96,16 @@ export function boardSaver(
       if (elements) pending = JSON.stringify(elements)
       return flush()
     },
+    /** After a conflict: save this tab's scene over the newer board, on purpose. */
+    async keepMine() {
+      const server = await load().catch(() => null)
+      if (!server) return // offline: still in conflict, so the choice stays on screen
+      base = server.updated_at
+      conflict = false
+      unconfirmed = null
+      onStatus('saving')
+      return flush()
+    },
     /** Something is not on the server yet. */
     unsaved: () => pending !== null || running !== null,
   }

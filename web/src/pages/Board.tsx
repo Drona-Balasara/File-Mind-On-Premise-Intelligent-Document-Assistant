@@ -3,9 +3,10 @@
 import { convertToExcalidrawElements, Excalidraw, MainMenu } from '@excalidraw/excalidraw'
 import '@excalidraw/excalidraw/index.css'
 import { useEffect, useMemo, useState } from 'react'
-import { Link, useLocation, useNavigate, useParams } from 'react-router'
+import { Link, useBlocker, useLocation, useNavigate, useParams } from 'react-router'
 import { type Board as BoardData, type Doc, getBoard, getDocument, saveBoard } from '../api'
 import { boardSaver, type SaveStatus } from '../boardSaver'
+import { Confirm } from '../ui/Confirm'
 import { Button } from '../ui/sketch'
 import './board.css'
 
@@ -91,6 +92,9 @@ export default function Board() {
     }
   }, [id, saver])
 
+  // Leaving inside the app cannot save after a conflict (beforeunload covers only the tab), so ask.
+  const blocker = useBlocker(saved === 'conflict')
+
   const onChange = (elements: Elements) => saver.change(elements.filter((e) => !e.isDeleted))
 
   if (error)
@@ -116,9 +120,14 @@ export default function Board() {
                 : 'Saved'}
         </span>
         {saved === 'conflict' && (
-          <Button seed="board-reload" variant="primary" onClick={() => window.location.reload()}>
-            Reload the board
-          </Button>
+          <>
+            <Button seed="board-keep" onClick={() => saver.keepMine()}>
+              Keep my version
+            </Button>
+            <Button seed="board-reload" variant="primary" onClick={() => window.location.reload()}>
+              Reload the board
+            </Button>
+          </>
         )}
       </div>
       <div className="board-canvas">
@@ -142,6 +151,16 @@ export default function Board() {
           </MainMenu>
         </Excalidraw>
       </div>
+      <Confirm
+        open={blocker.state === 'blocked'}
+        title="Leave without saving?"
+        confirmLabel="Leave without saving"
+        onConfirm={() => blocker.proceed?.()}
+        onCancel={() => blocker.reset?.()}
+      >
+        This board changed in another tab or on another PC, so your latest edits are not saved.
+        To save them over it, stay and choose Keep my version.
+      </Confirm>
     </div>
   )
 }

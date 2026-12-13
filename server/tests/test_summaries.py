@@ -211,6 +211,17 @@ def test_summaries_run_with_the_chosen_chat_model(client, db, ana, worker, admin
     assert claim(client, big, ["big:70b"])["payload"]["model"] == "big:70b"
 
 
+def test_a_chat_model_no_summarizing_worker_has_is_refused(client, worker, admin):
+    worker("answer-pc", ["big:70b"], caps=("GENERATE",))
+    worker("summary-pc", ["qwen3.5:4b"])
+    r = client.put("/api/admin/models/GENERATE", json={"tag": "big:70b"}, headers=admin)
+    assert r.status_code == 409  # else every summary would wait for good
+    assert "ollama pull big:70b" in r.json()["detail"]
+    worker("summary-pc-2", ["big:70b"])
+    r = client.put("/api/admin/models/GENERATE", json={"tag": "big:70b"}, headers=admin)
+    assert r.status_code == 200
+
+
 def test_combining_always_converges():
     # Summaries longer than a part still pair up, so every level halves the count.
     big = ["s" * 9000] * 5

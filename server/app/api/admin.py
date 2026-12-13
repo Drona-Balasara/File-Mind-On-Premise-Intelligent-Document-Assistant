@@ -331,6 +331,18 @@ def set_model(
             status.HTTP_409_CONFLICT,
             f"No online worker has {body.tag}. Run ollama pull {body.tag} on a worker first.",
         )
+    # Summaries run with the chat model too: where PCs summarize, one of them needs it.
+    summarize = Capability.SUMMARIZE
+    if (
+        body.tag
+        and queue.worker_online(session, summarize, lease)
+        and not queue.worker_online(session, summarize, lease, body.tag)
+    ):
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            f"No online worker that summarizes has {body.tag}. Run ollama pull {body.tag} on"
+            " one of them first.",
+        )
     if body.tag is None:
         session.execute(ModelConfig.__table__.delete().where(ModelConfig.capability == capability))
     else:

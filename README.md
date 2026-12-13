@@ -52,6 +52,12 @@ The API docs are at `http://127.0.0.1:8000/docs` while the server runs.
 | `web/` | Employee and Admin UI: React, TypeScript, Vite |
 | `deploy/` | `compose.yaml` for the server stack (Postgres, API, Caddy with HTTPS) and the `Caddyfile` |
 
+## Install
+
+- [Server](docs/setup/server.md): Docker on Windows, macOS or Linux, served over HTTPS by Caddy.
+- [Workers](docs/setup/worker.md): Windows or macOS, with Ollama and Tesseract.
+- [Operations](docs/setup/operations.md): backups, restore, upgrades, logs, metrics and limits.
+
 ## Development
 
 Prerequisites: Python 3.12, [uv](https://docs.astral.sh/uv/), Node 24, and Docker.

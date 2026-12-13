@@ -92,8 +92,9 @@ export default function Board() {
     }
   }, [id, saver])
 
-  // Leaving inside the app cannot save after a conflict (beforeunload covers only the tab), so ask.
-  const blocker = useBlocker(saved === 'conflict')
+  // Leaving inside the app cannot save after a conflict or a failed save (beforeunload covers
+  // only the tab), so ask.
+  const blocker = useBlocker(saved === 'conflict' || saved === 'failed')
 
   const onChange = (elements: Elements) => saver.change(elements.filter((e) => !e.isDeleted))
 
@@ -156,10 +157,16 @@ export default function Board() {
         title="Leave without saving?"
         confirmLabel="Leave without saving"
         onConfirm={() => blocker.proceed?.()}
-        onCancel={() => blocker.reset?.()}
+        onCancel={() => {
+          blocker.reset?.()
+          saver.now() // after a failed save: try again (a conflict waits for the asker's choice)
+        }}
       >
-        This board changed in another tab or on another PC, so your latest edits are not saved.
-        To save them over it, stay and choose Keep my version.
+        {saved === 'conflict'
+          ? 'This board changed in another tab or on another PC, so your latest edits are not saved. ' +
+            'To save them over it, stay and choose Keep my version.'
+          : 'The server could not be reached, so your latest edits are not saved. ' +
+            'Cancel to stay and try again.'}
       </Confirm>
     </div>
   )

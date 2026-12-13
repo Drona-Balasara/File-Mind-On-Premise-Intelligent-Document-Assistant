@@ -37,7 +37,7 @@ def main() -> int:
         print(__doc__, file=sys.stderr)
         return 2
     password = os.environ.get("FILEMIND_ADMIN_PASSWORD") or getpass.getpass("Admin password: ")
-    engine = create_engine(get_settings().database_url)
+    engine = create_engine(get_settings().database_url, hide_parameters=True)  # a password hash
     with Session(engine) as session:
         created = seed_admin(session, sys.argv[1], password)
     print("Admin created." if created else "That email already exists; nothing changed.")

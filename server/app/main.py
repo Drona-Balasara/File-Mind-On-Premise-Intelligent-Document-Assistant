@@ -12,7 +12,9 @@ from app.core.config import get_settings
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-    engine = create_engine(get_settings().database_url, pool_pre_ping=True)
+    # A failed statement's error, which reaches the log, would otherwise quote its values:
+    # document text, questions, password and token hashes.
+    engine = create_engine(get_settings().database_url, pool_pre_ping=True, hide_parameters=True)
     app.state.sessionmaker = sessionmaker(engine, expire_on_commit=False)
     with app.state.sessionmaker() as session:
         # Documents from before embeddings, failed batches, or a new embedding model.

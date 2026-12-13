@@ -21,7 +21,7 @@ from sqlalchemy.orm import Session
 from app import queue
 from app.models import Capability, Chunk, Document, Summary, SummaryStatus, Task, TaskStatus
 
-PART_CHARS = 12_000  # about 3,000 tokens: fits the smallest context a worker accepts, 6,000+
+PART_CHARS = 12_000  # about 4,000 tokens, at the worker's 3 characters a token
 PRIORITY = 5  # after questions (0), before ingestion (10): someone is waiting for it
 
 SYSTEM_PROMPT = """You are File Mind. You summarize documents for the people who own them.
@@ -149,8 +149,9 @@ def prompt(session: Session, summary: Summary, part: int, max_chars: int) -> dic
         ask = f"{_COMBINE} {_WHOLE if entry.get('final') else _MERGE}"
     head = f"{ask}\n\n{_pages(entry['pages'])}:\n"
     room = max_chars - len(SYSTEM_PROMPT) - len(head)
-    # shortcut: a worker whose context is under PART_CHARS gets the part cut short; set
-    # FILEMIND_WORKER_GENERATION_NUM_CTX to 8192 or more on every SUMMARIZE worker.
+    # shortcut: a worker whose context cannot hold a whole part gets it cut short. With
+    # MAX_TOKENS 4096, set FILEMIND_WORKER_GENERATION_NUM_CTX to 12288 or more on every
+    # SUMMARIZE worker: 8192 leaves room for only 11,942 characters.
     return {
         "messages": [
             {"role": "system", "content": SYSTEM_PROMPT},

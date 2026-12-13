@@ -54,15 +54,22 @@ def start(session: Session, document: Document) -> Summary | None:
     if old is not None:
         session.delete(old)
         session.flush()  # the document's one summary: delete before the new insert
+    # Chunks are sized in words, so text without spaces (Chinese, Japanese, Thai) can make
+    # one longer than a part. It is cut into pieces, so no part is ever cut short.
+    pieces = [
+        {"id": c.id, "start": at, "end": min(at + PART_CHARS, len(c.text)), "chunk": c}
+        for c in chunks
+        for at in range(0, len(c.text) or 1, PART_CHARS)
+    ]
     parts = [
         {
             "level": 0,
-            "chunk_ids": [c.id for c in group],
-            "pages": [group[0].page_start, group[-1].page_end],
+            "chunks": [[p["id"], p["start"], p["end"]] for p in group],
+            "pages": [group[0]["chunk"].page_start, group[-1]["chunk"].page_end],
             "text": None,
             "worker_id": None,
         }
-        for group in _group(chunks, lambda c: len(c.text))
+        for group in _group(pieces, lambda p: p["end"] - p["start"])
     ]
     parts[0]["final"] = len(parts) == 1
     summary = Summary(document_id=document.id, parts=parts)
@@ -128,14 +135,11 @@ def prompt(session: Session, summary: Summary, part: int, max_chars: int) -> dic
     """
     entry = summary.parts[part]
     if entry["level"] == 0:
-        texts = dict(
-            session.execute(
-                select(Chunk.id, Chunk.text).where(Chunk.id.in_(entry["chunk_ids"]))
-            ).all()
-        )
-        if len(texts) < len(entry["chunk_ids"]):
+        ids = {i for i, _, _ in entry["chunks"]}
+        texts = dict(session.execute(select(Chunk.id, Chunk.text).where(Chunk.id.in_(ids))).all())
+        if len(texts) < len(ids):
             return None
-        body = "\n\n".join(texts[i] for i in entry["chunk_ids"])
+        body = "\n\n".join(texts[i][start:end] for i, start, end in entry["chunks"])
         ask = _WHOLE if entry.get("final") else _PART
     else:
         body = "\n\n".join(

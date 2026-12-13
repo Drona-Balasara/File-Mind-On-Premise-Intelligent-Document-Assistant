@@ -52,6 +52,13 @@
   display: grid;
 }
 
+/* On a phone the name gets its own line, and the controls share the next one. */
+@media (max-width: 600px) {
+  .doc-main {
+    flex-basis: 100%;
+  }
+}
+
 .doc-name {
   overflow-wrap: anywhere;
   font-weight: 600;

@@ -1,5 +1,5 @@
 import { type FormEvent, type KeyboardEvent, useEffect, useRef, useState } from 'react'
-import { ask, type Query } from '../api'
+import { ask, type Query, stopQuery } from '../api'
 import { Answer } from '../ui/Answer'
 import { Button, Field, Island } from '../ui/sketch'
 
@@ -8,6 +8,7 @@ type State =
   | { phase: 'asking'; question: string; query?: Query; answer: string }
   | { phase: 'done'; query: Query }
   | { phase: 'failed'; question: string; message: string; query?: Query; answer: string }
+  | { phase: 'stopped'; question: string; query?: Query; answer: string }
 
 export function Ask() {
   const [state, setState] = useState<State>({ phase: 'idle' })
@@ -36,6 +37,9 @@ export function Ask() {
           else if (ev.event === 'done') {
             ended = true
             setState({ phase: 'done', query: ev.data })
+          } else if (ev.event === 'stopped') {
+            ended = true
+            setState({ ...current, phase: 'stopped' })
           } else {
             ended = true
             setState({ ...current, phase: 'failed', message: ev.data.message })
@@ -47,9 +51,17 @@ export function Ask() {
       if (!ended)
         setState({ ...current, phase: 'failed', message: 'The connection closed before the answer finished.' })
     } catch (err) {
-      const stopped = (err as Error).name === 'AbortError'
-      setState({ ...current, phase: 'failed', message: stopped ? 'Stopped.' : (err as Error).message })
+      if ((err as Error).name === 'AbortError') setState({ ...current, phase: 'stopped' })
+      else setState({ ...current, phase: 'failed', message: (err as Error).message })
     }
+  }
+
+  // Stop the worker too, so its GPU is free for the next question. shortcut: before the query
+  // event arrives (its first second or so) there is no id yet, so only the stream stops and the
+  // answer still lands in history; wait for the id and stop it then, if that ever matters.
+  const stop = () => {
+    if (state.phase === 'asking' && state.query) stopQuery(state.query.id).catch(() => {})
+    abort.current?.abort()
   }
 
   // Enter asks, Shift+Enter adds a line, as in a chat.
@@ -85,7 +97,7 @@ export function Ask() {
               {state.phase === 'asking' ? 'Answering…' : 'Ask'}
             </Button>
             {state.phase === 'asking' && (
-              <Button seed="ask-stop" variant="quiet" onClick={() => abort.current?.abort()}>
+              <Button seed="ask-stop" variant="quiet" onClick={stop}>
                 Stop
               </Button>
             )}
@@ -116,8 +128,9 @@ export function Ask() {
               {state.message}
             </p>
           )}
+          {state.phase === 'stopped' && <p className="muted">You stopped this answer.</p>}
           <p className="visually-hidden" aria-live="polite">
-            {state.phase === 'done' ? 'The answer is ready.' : ''}
+            {state.phase === 'done' ? 'The answer is ready.' : state.phase === 'stopped' ? 'Stopped.' : ''}
           </p>
           {state.phase === 'done' && state.query.search_mode === 'keyword' && (
             <p className="muted note">Matched by keywords only: no embedding worker was online.</p>

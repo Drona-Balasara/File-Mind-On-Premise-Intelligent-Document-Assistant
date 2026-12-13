@@ -27,7 +27,7 @@ export type Query = {
   id: string
   question: string
   answer: string
-  status: 'pending' | 'answering' | 'done' | 'failed'
+  status: 'pending' | 'answering' | 'done' | 'failed' | 'stopped'
   error: string | null
   sources: Source[]
   search_mode: string | null
@@ -137,6 +137,8 @@ export const me = () => json<User>('/api/auth/me')
 export const listDocuments = () => json<Doc[]>('/api/documents')
 export const deleteDocument = (id: string) => json<void>(`/api/documents/${id}`, { method: 'DELETE' })
 export const listQueries = () => json<Query[]>('/api/queries')
+/** Stop a question being answered: the worker stops writing it too. */
+export const stopQuery = (id: string) => json<void>(`/api/queries/${id}/stop`, { method: 'POST' })
 export const getDocument = (id: string) => json<Doc>(`/api/documents/${id}`)
 
 /** Excalidraw elements; the server stores them as given, for the board's owner only. */
@@ -178,6 +180,7 @@ export type AskEvent =
   | { event: 'delta'; data: { text: string } }
   | { event: 'reset'; data: { text: string } }
   | { event: 'done'; data: Query }
+  | { event: 'stopped'; data: Query }
   | { event: 'error' | 'timeout'; data: { message: string } }
 
 /** Ask a question and receive the answer as it is written. */

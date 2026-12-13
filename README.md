@@ -50,7 +50,7 @@ The API docs are at `http://127.0.0.1:8000/docs` while the server runs.
 | `server/` | Main Server: Python 3.12, FastAPI, managed with `uv` |
 | `worker/` | Worker node agent: Python 3.12, managed with `uv` |
 | `web/` | Employee and Admin UI: React, TypeScript, Vite |
-| `deploy/` | `compose.yaml` for the database (the full server stack comes in v1.0) |
+| `deploy/` | `compose.yaml` for the server stack (Postgres, API, Caddy with HTTPS) and the `Caddyfile` |
 
 ## Development
 
@@ -59,7 +59,7 @@ Prerequisites: Python 3.12, [uv](https://docs.astral.sh/uv/), Node 24, and Docke
 ```bash
 # Database (Postgres 18 + pgvector)
 cp deploy/.env.example deploy/.env      # then set POSTGRES_PASSWORD
-docker compose -f deploy/compose.yaml up -d
+docker compose -f deploy/compose.yaml up -d db
 
 # Server
 cd server && uv sync

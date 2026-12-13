@@ -6,7 +6,7 @@ On-premise AI document assistant. One Main Server (`server/`), N generic workers
 - Server: `cd server && uv run ruff check . && uv run ruff format --check . && uv run pytest -q`
 - Worker: `cd worker && uv run ruff check . && uv run pytest -q`
 - Web: `cd web && npm run lint && npm test && npm run build`
-- DB: `docker compose -f deploy/compose.yaml up -d` (needs `deploy/.env`)
+- DB: `docker compose -f deploy/compose.yaml up -d db` (needs `deploy/.env`; without `db` it starts the whole stack)
 
 ## Git workflow (required)
 - Commit every meaningful upgrade or feature on its own. The history is part of the project submission, so it must show the progression from scaffold to production grade.

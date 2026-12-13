@@ -1,0 +1,42 @@
+# File Mind over HTTPS. Caddy signs the certificate with its own certificate authority (tls
+# internal), made on first start and kept in the caddy_data volume. Browsers and workers trust
+# its root certificate: see docs/setup.
+
+{
+	# Each PC installs the root certificate itself (docs/setup), not this container.
+	skip_install_trust
+	# A client that connects by IP address names no server: give it FILEMIND_HOST's certificate.
+	default_sni {$FILEMIND_HOST}
+}
+
+{$FILEMIND_HOST} {
+	tls internal
+
+	header {
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		Referrer-Policy same-origin
+		-Server
+	}
+
+	# The API, and the metrics a scraper reads with its token. Answers stream as they are
+	# written: Caddy flushes event streams at once.
+	handle /api/* {
+		reverse_proxy api:8000
+	}
+	handle /metrics {
+		reverse_proxy api:8000
+	}
+
+	# The web app is one page: any other path loads index.html.
+	handle {
+		root * /srv
+		encode zstd gzip
+		# Asset names change with their content. The page must not be cached, or a browser
+		# keeps asking for the assets of the version before an upgrade.
+		@page not path /assets/*
+		header @page Cache-Control no-cache
+		try_files {path} /index.html
+		file_server
+	}
+}

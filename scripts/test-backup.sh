@@ -1,5 +1,6 @@
 #!/bin/sh
-# Test: backups succeed while documents are uploaded, as on a server in use.
+# Test: backups succeed while documents are uploaded, as on a server in use, and restore
+# brings back their database and files, but refuses a damaged copy without changing anything.
 # Needs Docker. Runs its own compose project, filemind-backup-test, which publishes no
 # ports and keeps its backups in its own volume; `down -v` removes all of it at the end.
 # Run from the repository root: sh scripts/test-backup.sh
@@ -24,7 +25,8 @@ churn=
 trap '[ -z "$churn" ] || docker container rm --force "$churn" >/dev/null
     c --profile tools down -v >/dev/null 2>&1' EXIT
 
-# A file that every backup must hold.
+# A row and a file that every backup must hold.
+c run --rm -T --entrypoint psql backup -qc 'CREATE TABLE kept (x int); INSERT INTO kept VALUES (7)'
 c run --rm -T --no-deps --entrypoint sh backup -c 'mkdir -p /data/files/ab && echo kept > /data/files/ab/kept'
 # Uploads, saved as the API saves them: a temp file in the same folder, then a rename.
 churn=$(c run -d --no-deps --entrypoint sh backup -c '
@@ -57,3 +59,21 @@ c run --rm -T --no-deps --entrypoint sh backup -c '
     done
     [ "$n" = 3 ] || { echo "$n backups, not 3"; exit 1; }
     echo "3 complete backups, each with the file kept before the uploads"'
+
+# Restore, with the uploads stopped as the API is for a real one. Change the data first.
+docker container rm --force "$churn" >/dev/null
+churn=
+c run --rm -T --entrypoint psql backup -qc 'DROP TABLE kept'
+first=$(c run --rm -T --no-deps --entrypoint sh backup -c '
+    cd /backups && first=$(ls | head -1) && cp -r "$first" damaged && echo "$first"
+    head -c 1000 "$first/files.tar.gz" > damaged/files.tar.gz # a copy cut short
+    echo new > /data/files/new')
+if c run --rm -T backup restore damaged >/dev/null 2>&1; then echo "restored a damaged backup"; exit 1; fi
+c run --rm -T --no-deps --entrypoint sh backup -c '[ -f /data/files/new ] && [ -f /data/files/ab/kept ]' ||
+    { echo "the damaged backup changed the files"; exit 1; }
+echo "a damaged backup: refused, nothing changed"
+c run --rm -T backup restore "$first" >/dev/null
+c run --rm -T --entrypoint sh backup -c '
+    [ "$(psql -Atc "SELECT x FROM kept")" = 7 ] || { echo "the table did not come back"; exit 1; }
+    [ -f /data/files/ab/kept ] && [ ! -e /data/files/new ] || { echo "files not as backed up"; exit 1; }
+    echo "restore: the table and files are back as backed up"'

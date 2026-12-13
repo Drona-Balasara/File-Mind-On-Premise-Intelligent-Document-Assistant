@@ -11,8 +11,9 @@ class Settings(BaseSettings):
 
     # The Main Server, e.g. https://filemind.lan
     server_url: str
-    # The certificate authority that signed the server's HTTPS certificate, when this PC does
-    # not know it: with Caddy's own CA (tls internal), its root.crt copied from the server.
+    # The certificate authority that signed the server's HTTPS certificate: with Caddy's own CA
+    # (tls internal), its root.crt copied from the server. Needed even when the PC trusts that
+    # CA, since httpx checks against its own list of CAs, not the PC's.
     ca_file: Path | None = None
     # Issued once by an admin (POST /api/admin/workers); starts with fmw_.
     token: SecretStr

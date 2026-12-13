@@ -39,7 +39,7 @@ class Settings(BaseSettings):
     # One JSON object per log line, for log collectors. Plain text reads better in a terminal.
     log_json: bool = False
     # Per user and minute (see ratelimit.py); 0 turns a limit off. The web app uploads every
-    # dropped file at once, so uploads get room for a folder.
+    # dropped file at once, so uploads get room for a folder of up to 60 files.
     rate_questions_per_minute: int = 10
     rate_searches_per_minute: int = 60
     rate_uploads_per_minute: int = 60

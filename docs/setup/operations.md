@@ -103,7 +103,7 @@ Each person may send, per minute:
 |---|---|
 | `FILEMIND_RATE_QUESTIONS_PER_MINUTE` | 10 |
 | `FILEMIND_RATE_SEARCHES_PER_MINUTE` | 60 |
-| `FILEMIND_RATE_UPLOADS_PER_MINUTE` | 60, so a dropped folder fits |
+| `FILEMIND_RATE_UPLOADS_PER_MINUTE` | 60: a dropped folder of up to 60 files |
 | `FILEMIND_RATE_SUMMARIES_PER_MINUTE` | 10 |
 
 Failed sign-ins have their own limits: 10 per email address, and `FILEMIND_LOGIN_FAILS_PER_IP` (50) per client address, each in 15 minutes. On Docker Desktop every client has the same address: see [server setup](server.md#good-to-know).

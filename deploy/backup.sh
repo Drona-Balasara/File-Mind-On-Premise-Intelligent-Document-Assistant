@@ -30,6 +30,9 @@ restore)
     name="${2:?Name the backup to restore, such as filemind-20261213-170000}"
     dir="/backups/$name"
     [ -f "$dir/db.dump" ] || { echo "No backup at deploy/backups/$name" >&2; exit 1; }
+    # Read both archives to the end first: a copy cut short must not cost the current files.
+    gzip -t "$dir/files.tar.gz" "$dir/caddy.tar.gz" ||
+        { echo "This backup is damaged; nothing was changed. Restore another one." >&2; exit 1; }
     others=$(psql -Atc "SELECT count(*) FROM pg_stat_activity
         WHERE datname = current_database() AND pid <> pg_backend_pid()")
     if [ "$others" != 0 ]; then

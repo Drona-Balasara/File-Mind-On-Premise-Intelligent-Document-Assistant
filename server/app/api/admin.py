@@ -188,7 +188,7 @@ def stats(session: SessionDep, settings: SettingsDep) -> StatsOut:
         .where(*finished)
         .group_by(hours_ago, Task.status)
     ):
-        setattr(throughput[23 - min(int(h), 23)], status_, n)
+        setattr(throughput[23 - int(h)], status_, n)  # the filter keeps h in 0..23
 
     per_worker: dict[str, WorkerFinished] = {}
     for name, status_, n in session.execute(

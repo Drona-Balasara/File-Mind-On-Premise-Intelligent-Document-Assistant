@@ -4,9 +4,10 @@
 // Each save names the version it builds on; when another tab or PC saved since, the server
 // refuses it (409) and saving stops: the board says to reload, and nothing is overwritten.
 
+import type { Board } from './api'
+
 export type SaveStatus = 'saved' | 'saving' | 'failed' | 'conflict'
 
-type Board = { elements: readonly object[]; updated_at: string | null }
 type Save = (elements: readonly object[], base: string | null) => Promise<{ updated_at: string | null }>
 
 /** JSON with object keys sorted: Postgres JSONB returns keys in its own order. */

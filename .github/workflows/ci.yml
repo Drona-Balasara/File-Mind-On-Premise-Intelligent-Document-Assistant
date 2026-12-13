@@ -69,3 +69,54 @@ jobs:
       - run: npm run lint
       - run: npm run build
       - run: npm test
+
+  # The whole path in a browser: server, worker and web app, with a fake Ollama (scripts/e2e.py).
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: pgvector/pgvector:1.0.0-pg18
+        env:
+          POSTGRES_DB: filemind_test
+          POSTGRES_USER: filemind
+          POSTGRES_PASSWORD: filemind-ci-only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U filemind -d filemind_test"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    env:
+      FILEMIND_TEST_DATABASE_URL: postgresql+psycopg://filemind:filemind-ci-only@localhost:5432/filemind_test
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: uv sync --locked
+        working-directory: server
+      - run: uv sync --locked
+        working-directory: worker
+      - run: npm ci && npx playwright install --with-deps chromium
+        working-directory: web
+      - run: uv run python ../scripts/e2e.py --channel ""
+        working-directory: worker
+
+  # The images the Docker stack runs, so a broken Dockerfile fails here and not on a server.
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: docker compose -f deploy/compose.yaml build
+        env:
+          POSTGRES_PASSWORD: ci-only # compose checks it is set; nothing runs

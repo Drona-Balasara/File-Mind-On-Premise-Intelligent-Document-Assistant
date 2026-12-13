@@ -145,7 +145,7 @@ export function Audit() {
               <tbody>
                 {entries.map((e) => (
                   <tr key={e.id}>
-                    <td>{new Date(e.at).toLocaleString()}</td>
+                    <td className="nowrap">{new Date(e.at).toLocaleString()}</td>
                     <td>{e.actor_email ?? <span className="muted">no one signed in</span>}</td>
                     <th scope="row">
                       {ACTIONS[e.action] ?? e.action}

@@ -13,11 +13,15 @@ function Facts({ w }: { w: Worker }) {
     <dl className="worker-facts">
       <dt>Can do</dt>
       <dd>
-        <ul className="tags" aria-label="Capabilities">
-          {w.capabilities.map((c) => (
-            <li key={c}>{c}</li>
-          ))}
-        </ul>
+        {w.capabilities.length === 0 ? (
+          <span className="muted">not known until it first connects</span>
+        ) : (
+          <ul className="tags" aria-label="Capabilities">
+            {w.capabilities.map((c) => (
+              <li key={c}>{c}</li>
+            ))}
+          </ul>
+        )}
       </dd>
       {task && (
         <>
@@ -199,9 +203,10 @@ export function Workers() {
         onCancel={() => setShown(null)}
       >
         <p>Copy it now. File Mind keeps only a fingerprint of it and cannot show it again.</p>
-        <input
+        <textarea
           className="token-box"
           readOnly
+          rows={2}
           value={shown?.token ?? ''}
           aria-label="Worker token"
           onFocus={(e) => e.currentTarget.select()}

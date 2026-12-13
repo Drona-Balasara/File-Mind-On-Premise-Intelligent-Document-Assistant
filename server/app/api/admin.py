@@ -206,7 +206,10 @@ def stats(session: SessionDep, settings: SettingsDep) -> StatsOut:
                 Worker.state != WorkerState.DISABLED, Worker.last_heartbeat > seen_since
             )
         ),
-        workers_total=session.scalar(select(func.count()).select_from(Worker)),
+        # Disabled workers are out on purpose: counting them would mark the cluster as short.
+        workers_total=session.scalar(
+            select(func.count()).where(Worker.state != WorkerState.DISABLED)
+        ),
         documents=session.scalar(select(func.count()).select_from(Document)),
         questions_24h=session.scalar(
             select(func.count()).select_from(Question).where(Question.created_at > day_ago)

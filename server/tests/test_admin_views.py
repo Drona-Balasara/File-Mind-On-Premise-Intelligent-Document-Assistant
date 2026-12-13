@@ -59,6 +59,8 @@ def test_workers_show_online_and_running_tasks(client, db, admin):
 def test_stats_count_the_queue_and_the_last_24_hours(client, db, admin):
     w1, auth = register(client, admin, "pc-1")
     register(client, admin, "pc-2")
+    retired, _ = register(client, admin, "old-pc")
+    client.patch(f"/api/admin/workers/{retired['id']}", json={"state": "disabled"}, headers=admin)
     client.post("/api/worker/heartbeat", json={"capabilities": ["OCR"]}, headers=auth)
     now = datetime.now(UTC)
     tasks = [queue.enqueue(db, Capability.OCR, {}) for _ in range(6)]

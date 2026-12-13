@@ -98,7 +98,7 @@ class WorkerFinished(FinishedCount):
 
 class StatsOut(BaseModel):
     workers_online: int
-    workers_total: int
+    workers_total: int  # not counting disabled workers
     documents: int
     questions_24h: int
     queue: list[QueueCount]  # every task type, in capability order

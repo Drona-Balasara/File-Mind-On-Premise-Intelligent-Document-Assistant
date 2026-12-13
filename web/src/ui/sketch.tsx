@@ -31,6 +31,7 @@ export function Sketch<T extends ElementType = 'div'>(props: SketchProps<T>) {
     const svg = svgRef.current
     const host = svg?.parentElement
     if (!svg || !host) return
+    let fresh = true // draw in only when the border first appears, never on a resize
     const draw = () => {
       const { width, height } = host.getBoundingClientRect()
       svg.replaceChildren()
@@ -43,6 +44,12 @@ export function Sketch<T extends ElementType = 'div'>(props: SketchProps<T>) {
         stroke: 'currentColor',
         strokeWidth: 1.4,
       })
+      if (fresh) {
+        fresh = false
+        shape.classList.add('draw-in')
+        // Each stroke counts as length 1, so one dash pattern draws any size of border.
+        for (const path of shape.querySelectorAll('path')) path.setAttribute('pathLength', '1')
+      }
       svg.appendChild(shape)
     }
     draw()

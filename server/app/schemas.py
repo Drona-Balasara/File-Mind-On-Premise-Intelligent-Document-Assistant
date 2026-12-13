@@ -58,6 +58,55 @@ class WorkerOut(BaseModel):
     created_at: datetime
 
 
+class RunningTask(BaseModel):
+    id: int
+    type: Capability
+    started_at: datetime | None
+
+
+class WorkerStatus(WorkerOut):
+    online: bool  # heartbeat within worker_offline_seconds
+    running: list[RunningTask]
+
+
+class AuditOut(BaseModel):
+    id: int
+    at: datetime
+    actor_id: uuid.UUID | None
+    actor_email: str | None
+    action: str
+    target: str | None
+    ip: str | None
+    detail: dict[str, Any]
+
+
+class QueueCount(BaseModel):
+    type: Capability
+    queued: int = 0
+    running: int = 0
+    dead: int = 0
+
+
+class FinishedCount(BaseModel):
+    done: int = 0
+    dead: int = 0
+
+
+class WorkerFinished(FinishedCount):
+    name: str
+
+
+class StatsOut(BaseModel):
+    workers_online: int
+    workers_total: int
+    documents: int
+    questions_24h: int
+    queue: list[QueueCount]  # every task type, in capability order
+    # Tasks finished in each of the last 24 hours, oldest first; the last one is this hour.
+    throughput: list[FinishedCount]
+    per_worker: list[WorkerFinished]  # tasks finished in the last 24 hours, by worker
+
+
 class WorkerToken(BaseModel):
     """The token is shown once. Only its hash is stored."""
 

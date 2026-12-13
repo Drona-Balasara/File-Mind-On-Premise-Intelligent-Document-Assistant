@@ -1,26 +1,45 @@
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app import answers, pipeline, queue
-from app.api.deps import AdminUser, require_admin
+from app.api.deps import AdminUser, SettingsDep, require_admin
 from app.audit import record
 from app.core.security import hash_password, new_token
 from app.db import SessionDep
-from app.models import RefreshToken, Role, Task, TaskStatus, User, Worker, WorkerState
+from app.models import (
+    AuditLog,
+    Capability,
+    Document,
+    RefreshToken,
+    Role,
+    Task,
+    TaskStatus,
+    User,
+    Worker,
+    WorkerState,
+)
+from app.models import Query as Question
 from app.schemas import (
+    AuditOut,
+    FinishedCount,
+    QueueCount,
+    RunningTask,
+    StatsOut,
     TaskOut,
     UserCreate,
     UserOut,
     UserUpdate,
     WorkerCreate,
+    WorkerFinished,
     WorkerOut,
     WorkerStateIn,
+    WorkerStatus,
     WorkerToken,
 )
 
@@ -114,9 +133,81 @@ def _get_or_404[M](session: Session, model: type[M], key: object) -> M:
 
 
 @router.get("/workers")
-def list_workers(session: SessionDep) -> list[WorkerOut]:
-    workers = session.scalars(select(Worker).order_by(Worker.name))
-    return [WorkerOut.model_validate(w) for w in workers]
+def list_workers(session: SessionDep, settings: SettingsDep) -> list[WorkerStatus]:
+    """Every worker, whether it is online, and the tasks it is running now."""
+    running: dict[uuid.UUID, list[RunningTask]] = {}
+    rows = session.execute(
+        select(Task.worker_id, Task.id, Task.type, Task.started_at)
+        .where(Task.status == TaskStatus.RUNNING)
+        .order_by(Task.id)
+    )
+    for worker_id, *task in rows:
+        running.setdefault(worker_id, []).append(
+            RunningTask(id=task[0], type=task[1], started_at=task[2])
+        )
+    seen_since = datetime.now(UTC) - timedelta(seconds=settings.worker_offline_seconds)
+    return [
+        WorkerStatus(
+            **WorkerOut.model_validate(w).model_dump(),
+            online=w.last_heartbeat is not None and w.last_heartbeat > seen_since,
+            running=running.get(w.id, []),
+        )
+        for w in session.scalars(select(Worker).order_by(Worker.name))
+    ]
+
+
+@router.get("/stats")
+def stats(session: SessionDep, settings: SettingsDep) -> StatsOut:
+    """Numbers for the admin dashboard: workers, the queue now, and the last 24 hours."""
+    now = datetime.now(UTC)
+    day_ago = now - timedelta(hours=24)
+    seen_since = now - timedelta(seconds=settings.worker_offline_seconds)
+
+    queue_now = {c: QueueCount(type=c) for c in Capability}
+    open_statuses = (TaskStatus.QUEUED, TaskStatus.RUNNING, TaskStatus.DEAD)
+    for type_, status_, n in session.execute(
+        select(Task.type, Task.status, func.count())
+        .where(Task.status.in_(open_statuses))
+        .group_by(Task.type, Task.status)
+    ):
+        setattr(queue_now[Capability(type_)], status_, n)
+
+    finished = (Task.status.in_((TaskStatus.DONE, TaskStatus.DEAD)), Task.finished_at > day_ago)
+    # Hours counted back from now, so buckets need no time zone: 0 is the last 60 minutes.
+    hours_ago = func.floor(func.extract("epoch", now - Task.finished_at) / 3600).label("h")
+    throughput = [FinishedCount() for _ in range(24)]
+    for h, status_, n in session.execute(
+        select(hours_ago, Task.status, func.count())
+        .where(*finished)
+        .group_by(hours_ago, Task.status)
+    ):
+        setattr(throughput[23 - min(int(h), 23)], status_, n)
+
+    per_worker: dict[str, WorkerFinished] = {}
+    for name, status_, n in session.execute(
+        select(Worker.name, Task.status, func.count())
+        .join(Task, Task.worker_id == Worker.id)
+        .where(*finished)
+        .group_by(Worker.name, Task.status)
+        .order_by(Worker.name)
+    ):
+        setattr(per_worker.setdefault(name, WorkerFinished(name=name)), status_, n)
+
+    return StatsOut(
+        workers_online=session.scalar(
+            select(func.count()).where(
+                Worker.state != WorkerState.DISABLED, Worker.last_heartbeat > seen_since
+            )
+        ),
+        workers_total=session.scalar(select(func.count()).select_from(Worker)),
+        documents=session.scalar(select(func.count()).select_from(Document)),
+        questions_24h=session.scalar(
+            select(func.count()).select_from(Question).where(Question.created_at > day_ago)
+        ),
+        queue=list(queue_now.values()),
+        throughput=throughput,
+        per_worker=list(per_worker.values()),
+    )
 
 
 @router.post("/workers", status_code=status.HTTP_201_CREATED)
@@ -185,6 +276,37 @@ def list_tasks(
     if status_ is not None:
         query = query.where(Task.status == status_)
     return [TaskOut.model_validate(t) for t in session.scalars(query)]
+
+
+@router.get("/audit")
+def list_audit(
+    session: SessionDep,
+    action: Annotated[str | None, Query(max_length=64)] = None,
+    actor_id: uuid.UUID | None = None,
+    since: datetime | None = None,
+    until: datetime | None = None,
+    before: Annotated[int | None, Query(ge=1)] = None,
+    limit: Annotated[int, Query(ge=1, le=500)] = 100,
+) -> list[AuditOut]:
+    """Newest first. `action` matches a prefix, so `auth.` finds every sign-in entry.
+    For the next page, pass the last id seen as `before`."""
+    query = (
+        select(*AuditLog.__table__.c, User.email.label("actor_email"))
+        .outerjoin(User, User.id == AuditLog.actor_id)
+        .order_by(AuditLog.id.desc())
+        .limit(limit)
+    )
+    if action:
+        query = query.where(AuditLog.action.startswith(action, autoescape=True))
+    if actor_id is not None:
+        query = query.where(AuditLog.actor_id == actor_id)
+    if since is not None:
+        query = query.where(AuditLog.at >= since)
+    if until is not None:
+        query = query.where(AuditLog.at < until)
+    if before is not None:
+        query = query.where(AuditLog.id < before)
+    return [AuditOut.model_validate(row) for row in session.execute(query).mappings()]
 
 
 @router.post("/tasks/{task_id}/retry")

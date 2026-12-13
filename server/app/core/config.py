@@ -15,6 +15,8 @@ class Settings(BaseSettings):
     refresh_token_days: int = 14
     # Workers heartbeat well inside this; a task whose lease runs out goes back in the queue.
     task_lease_seconds: int = 60
+    # The admin pages show a worker offline once its heartbeats (every 15 s) stop this long.
+    worker_offline_seconds: int = 30
     # Uploaded files, stored by sha256. Back this directory up with the database.
     storage_dir: Path = Path("data/files")
     max_upload_mb: int = 50

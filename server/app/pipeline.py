@@ -165,6 +165,9 @@ def _store_embeddings(session: Session, document: Document, task: Task) -> None:
             for chunk_id, vector in zip(ids, result.embeddings, strict=True)
         ],
     )
+    if result.model != get_settings().embedding_model:
+        # Running when the server restarted with a new model: embed these again with it.
+        _queue_embeddings(session, document.id, ids)
 
 
 def _store_pages(
@@ -235,6 +238,15 @@ def queue_missing_embeddings(session: Session) -> int:
     Covers documents ingested before embeddings existed, failed batches, and a change of
     embedding model. Chunks already in an open EMBED task are skipped. Returns tasks queued.
     """
+    model = get_settings().embedding_model
+    # Batches still queued for an earlier model would embed with it: queue their chunks again.
+    session.execute(
+        delete(Task).where(
+            Task.type == Capability.EMBED,
+            Task.status == TaskStatus.QUEUED,
+            Task.payload["model"].astext != model,
+        )
+    )
     rows = session.execute(
         text(
             """
@@ -247,7 +259,7 @@ def queue_missing_embeddings(session: Session) -> int:
             ORDER BY c.document_id, c.id
             """
         ),
-        {"model": get_settings().embedding_model},
+        {"model": model},
     ).all()
     by_document: dict[uuid.UUID, list[int]] = {}
     for document_id, chunk_id in rows:

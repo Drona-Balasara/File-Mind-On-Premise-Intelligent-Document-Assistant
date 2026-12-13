@@ -408,3 +408,31 @@ def test_backfill_queues_only_chunks_missing_embeddings(client, db, ana, worker)
     db.commit()
     assert embed_all(client, w) == 1
     assert pipeline.queue_missing_embeddings(db) == 0  # all embedded now
+
+
+def test_a_restart_with_a_new_embedding_model_drops_batches_for_the_old_one(
+    client, db, ana, worker, monkeypatch
+):
+    upload(client, ana)
+    run(client, worker("w1"), EXTRACT, {"pages": [page(1, "text from before the restart")]})
+    monkeypatch.setattr(get_settings(), "embedding_model", "other-embed")
+    assert pipeline.queue_missing_embeddings(db) == 1  # what the server does as it starts
+    db.commit()
+    [task] = db.scalars(select(Task).where(Task.type == Capability.EMBED)).all()
+    assert task.payload["model"] == "other-embed"
+
+
+def test_a_vector_from_the_old_model_is_made_again_after_a_restart(
+    client, db, ana, worker, monkeypatch
+):
+    w = worker("w1")
+    upload(client, ana)
+    run(client, w, EXTRACT, {"pages": [page(1, "text from before the restart")]})
+    task = client.post("/api/worker/tasks/claim", json=EMBED, headers=w).json()
+    monkeypatch.setattr(get_settings(), "embedding_model", "other-embed")
+    assert pipeline.queue_missing_embeddings(db) == 0  # its chunk is in the running task
+    db.commit()
+    result = {"model": "nomic-embed-text", "embeddings": [[0.1] * 768]}
+    client.post(f"/api/worker/tasks/{task['id']}/complete", json={"result": result}, headers=w)
+    assert embed_all(client, w) == 1
+    assert db.scalar(select(Chunk.embedding_model)) == "other-embed"

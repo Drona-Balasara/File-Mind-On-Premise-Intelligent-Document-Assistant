@@ -2,7 +2,7 @@
 
 On-premise, AI-powered document assistant. Employees upload documents and ask questions in natural language. A Main Server splits the work into tasks, and Worker PCs on the local network run OCR, embeddings and a local LLM. No document leaves the LAN.
 
-> Status: **v0.9.0 — admin web app.** Employees sign in to a hand-drawn web app: upload documents and watch them being read, ask questions and read cited answers as they stream in, browse their history, and sketch on a whiteboard per document. Admins get their own area: a live map of the cluster, a dashboard, workers, a task board, users, the chat model and the audit log. Workers extract, OCR, embed and answer on the LAN. Summaries and load-aware scheduling arrive in v0.10. See [what works today](#what-works-today), the [roadmap](#roadmap) and the [CHANGELOG](CHANGELOG.md).
+> Status: **v0.10.0 — summaries across workers.** Employees sign in to a hand-drawn web app: upload documents and watch them being read, ask questions and read cited answers as they stream in, summarize a document on several PCs at once, browse their history, and sketch on a whiteboard per document. Admins get their own area: a live map of the cluster, a dashboard, workers, a task board, users, the chat model and the audit log. Workers extract, OCR, embed, answer and summarize on the LAN, and new work goes to the strongest idle PC. Hardening (TLS, backups, end-to-end tests, setup guides) comes in v1.0. See [what works today](#what-works-today), the [roadmap](#roadmap) and the [CHANGELOG](CHANGELOG.md).
 
 ## Architecture
 
@@ -20,7 +20,7 @@ On-premise, AI-powered document assistant. Employees upload documents and ask qu
 
 - **Main Server** (`server/`) runs FastAPI. It handles auth, documents and retrieval, and owns the task queue. It decides which worker gets which task: capability match, priority, load, and admin drain state.
 - **Workers** (`worker/`) all run the same code. Each one advertises its capabilities (`EXTRACT`, `OCR`, `EMBED`, `GENERATE`, `SUMMARIZE`), claims matching tasks, and reports results. If a worker dies mid-task, the task is re-queued and finishes on another worker.
-- **Web** (`web/`) is a single React app with two areas: `/app` for employees and `/admin` for administrators. The design is hand-drawn and Excalidraw-style. (Planned for v0.8 and v0.9; today it is the Vite scaffold.)
+- **Web** (`web/`) is a single React app with two areas: `/app` for employees and `/admin` for administrators. The design is hand-drawn and Excalidraw-style.
 
 ## What works today
 
@@ -38,6 +38,8 @@ On-premise, AI-powered document assistant. Employees upload documents and ask qu
 | Boards | Each document has an Excalidraw whiteboard, saved as you draw. *Sketch this answer* puts a question and its answer on the board as a note. A second tab or PC can never silently overwrite a board. | v0.8.0 |
 | Admin area | A dashboard (the cluster in one sentence, tasks finished per hour, the queue, the work each worker did) and a live hand-drawn map of the server and its workers. Workers: state, metrics and models; drain, disable or give a new token. A task board with retry. Users: add, change role, turn off, set a new password (both sign the user out at once). The audit log with filters. Keys 1 to 7 switch tools. | v0.9.0 |
 | Models | An admin chooses the chat model the workers answer with, from the models the online workers have. Workers report their Ollama models, and a worker only gets tasks whose model it has. The embedding model stays `FILEMIND_EMBEDDING_MODEL` in the server's `.env`. | v0.9.0 |
+| Summaries | Summarize a document from the library. It is cut into parts of up to 12,000 characters that several PCs summarize at once, then combined into one sentence on what it is and at most 6 key points. One hand-drawn box per part fills in as the workers finish. | v0.10.0 |
+| Scheduling | A new task waits up to 3 s for an idle PC with clearly more room for it (free VRAM for model work, idle CPU cores otherwise), unless more tasks wait than there are such PCs. `scripts/demo_lease_recovery.py` kills a worker mid-task and shows another finishing it. | v0.10.0 |
 
 The API docs are at `http://127.0.0.1:8000/docs` while the server runs.
 
@@ -77,12 +79,16 @@ FILEMIND_TEST_DATABASE_URL=postgresql+psycopg://filemind:<password>@127.0.0.1:54
 # OCR needs Tesseract: the UB Mannheim installer on Windows, `brew install tesseract` on macOS.
 # EMBED needs Ollama (ollama.com) running, with the model pulled: `ollama pull nomic-embed-text`.
 # Every EMBED worker must serve the same embedding model.
-# GENERATE needs a chat model: `ollama pull qwen3.5:4b`. Each PC uses its own
+# GENERATE and SUMMARIZE need a chat model: `ollama pull qwen3.5:4b`. Each PC uses its own
 # (FILEMIND_WORKER_GENERATION_MODEL) unless an admin picks one for all on the Models page.
+# Setting OLLAMA_KV_CACHE_TYPE=q8_0 for Ollama saves VRAM at no cost in speed
+# (docs/benchmarks/llama-cpp-vs-ollama.md).
 cd worker && uv sync
 cp .env.example .env                    # then set the server URL, token and capabilities
 uv run python -m filemind_worker        # Ctrl+C once: finish the task; twice: stop now
 uv run pytest
+# Lease-recovery demo: stop the other workers first. It registers demo-a and demo-b.
+uv run python ../scripts/demo_lease_recovery.py --admin admin@example.com
 
 # Web (http://localhost:5173; it forwards /api to the server on port 8000)
 cd web && npm install && npm run dev
@@ -102,8 +108,8 @@ npm run lint && npm test && npm run build
 | v0.7.0 | Question answering with citations and streamed answers | ✅ Done |
 | v0.8.0 | Hand-drawn design system and Employee UI | ✅ Done |
 | v0.9.0 | Admin UI: live cluster map, workers, tasks, users, audit | ✅ Done |
-| v0.10.0 | Distributed extras: map-reduce summaries, load-aware scheduling | ⏭️ Next |
-| v1.0.0 | Hardening: TLS, rate limits, metrics, backups, end-to-end tests, docs | Planned |
+| v0.10.0 | Distributed extras: map-reduce summaries, load-aware scheduling | ✅ Done |
+| v1.0.0 | Hardening: TLS, rate limits, metrics, backups, end-to-end tests, docs | ⏭️ Next |
 
 Each finished milestone has a git tag (`v0.X.0`) and a CHANGELOG entry.
 

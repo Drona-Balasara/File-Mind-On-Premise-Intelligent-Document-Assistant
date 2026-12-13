@@ -5,6 +5,49 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-13
+
+### Added
+- Document summaries, written map-reduce across the workers. `POST /api/documents/{id}/summary` cuts a document into parts of up to 12,000 characters, and each part is its own SUMMARIZE task, so several PCs summarize one document at once. When every part of a level is done, their summaries are combined, at least two at a time, until one task writes the whole summary: one sentence on what the document is, then at most 6 key points. Migration 0011 adds the `summaries` table, deleted with its document.
+  - `GET /api/documents/{id}/summary` shows the status, how many parts are done, how many PCs worked on it, and the summary with its model. Owners only: anyone else gets 404.
+  - Summarizing again replaces the summary. A second start while one runs gets 409, as does a document still being read or without text. With no online worker that can summarize, it gets 503.
+  - Summaries run with the chat model an admin chose, like answers, and without thinking.
+- Workers summarize when `SUMMARIZE` is in `FILEMIND_WORKER_CAPABILITIES`: add it on each PC that should. Keep `FILEMIND_WORKER_GENERATION_NUM_CTX` at 12288 or more there; the default 16384 is fine.
+- A Summary button on each ready document in the library. While the summary is written, one hand-drawn box per part fills in, with "2 of 5 parts done, on 2 PCs at once". Then the summary, with how many parts and PCs wrote it, how long it took and which model. Summarize again, or try again after a failure.
+- Load-aware scheduling. At each claim, a worker leaves a new task to an idle worker with clearly more room for it: 25% more free VRAM for EMBED, GENERATE and SUMMARIZE (a Mac's available memory), or more idle CPU cores for EXTRACT and OCR. When more tasks of a kind wait than there are such workers, everyone takes them at once. After `FILEMIND_SCHEDULE_GRACE_SECONDS` (3 by default) any worker may take the task; 0 turns this off.
+- `scripts/demo_lease_recovery.py` kills a worker in the middle of a summary part and shows another worker finishing it once the lease runs out.
+- `scripts/bench_llm.py` and `docs/benchmarks/llama-cpp-vs-ollama.md` compare llama.cpp's server with Ollama on the same model. llama.cpp was about 4% faster, which is not worth the switch, so File Mind keeps Ollama. `OLLAMA_KV_CACHE_TYPE=q8_0` saved about 190 MiB of VRAM at no cost in speed.
+
+### Changed
+- Choosing a chat model also needs an online summarizing worker that has it, when any worker summarizes. Otherwise it gets 409 with the `ollama pull` command to run.
+- An admin's retry of a dead summary part picks the summary up again, and runs again every part that stopped while it had failed.
+
+### Security
+- Summary task payloads hold only the summary id and the part number, and their results are cut to a character count, so admins listing tasks never see document text. A worker reads a part's text only for a task it holds.
+- Database errors no longer quote the statement's values. SQLAlchemy put them in the error message, which the server logs, so a failed insert could write document text, questions or hashes to the log.
+- The lease-recovery demo writes its worker logs to a new folder only you can read, and keeps the admin password out of its workers' environment.
+
+### Performance
+- Starting a summary reads only the chunks' lengths from the database, not their text.
+
+### Reliability
+- A summary part whose document was read again meanwhile fails with "Summarize it again", instead of the model summarizing an empty part.
+- A chunk longer than a part, which text without spaces such as Chinese or Japanese can make, is cut into pieces, so no part loses its end.
+- A pending summary with no part left to run no longer blocks a new one.
+
+### Verified
+- On the RTX 3050 PC with real Ollama, on the test database:
+  - In the browser: a 36,500-character document summarized in 5 parts on 2 workers in 20 to 36 s, also in dark mode and on a 390 px phone screen.
+  - The lease-recovery demo: demo-a killed during a part, demo-b took it 61 s later as attempt 2, and the summary was done 80 s after the start.
+  - With a stand-in idle worker reporting a 24 GB GPU, a question waited 3.05 s (the grace) before the real worker took it; without it, under 1 s.
+  - The demo's worker logs, the server log and Ollama's log hold no document text, password or token.
+
+### Known limitations
+- Room is read from the last heartbeat, which comes every 15 s. A GPU that is not NVIDIA, other than a Mac's, counts as no GPU.
+- With thinking on, a question can still use all of `FILEMIND_WORKER_GENERATION_MAX_TOKENS` thinking and get no answer; the live test saw it once. Summaries never think.
+- Chunks for search are still sized in words, so text without spaces makes very long chunks to embed.
+- Summarize again replaces the old summary at once. If the new one fails, the old one is gone.
+
 ## [0.9.0] - 2026-12-13
 
 ### Added

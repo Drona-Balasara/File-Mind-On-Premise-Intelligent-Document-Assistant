@@ -62,6 +62,8 @@ class Agent:
             log.info("Ollama at %s has %s", settings.ollama_url, settings.generation_model)
         self.settings = settings
         self.capabilities = settings.capability_list
+        # Sent with each claim, so the server hands this PC only tasks naming a model it has.
+        self._models = ollama.models() if {"EMBED", "GENERATE"} & set(self.capabilities) else None
         # Last file downloaded, by sha256: the OCR tasks of one scan all need the same file.
         self._file_cache: tuple[str, bytes] | None = None
         self.stop = threading.Event()  # set: claim nothing new, exit after the current task
@@ -89,7 +91,14 @@ class Agent:
     def heartbeat(self) -> str:
         """Report liveness and load; extend the lease of the running task. Returns our state."""
         running = [self._current] if self._current is not None else []
-        body = {"capabilities": self.capabilities, "metrics": metrics.collect(), "running": running}
+        load = metrics.collect()
+        if self._models is not None:
+            try:
+                self._models = ollama.models()  # an admin may have pulled or removed one
+            except httpx.HTTPError as e:
+                log.warning("Could not list Ollama's models: %s", e)
+            load["models"] = self._models
+        body = {"capabilities": self.capabilities, "metrics": load, "running": running}
         r = self._post(self._hb_http, "/api/worker/heartbeat", body)
         r.raise_for_status()
         return r.json()["state"]
@@ -111,7 +120,10 @@ class Agent:
 
     def run_once(self) -> bool:
         """Claim and run one task. Returns False when there was nothing to do."""
-        r = self._post(self._http, "/api/worker/tasks/claim", {"capabilities": self.capabilities})
+        body: dict[str, Any] = {"capabilities": self.capabilities}
+        if self._models is not None:
+            body["models"] = self._models
+        r = self._post(self._http, "/api/worker/tasks/claim", body)
         if r.status_code == 204:
             return False
         r.raise_for_status()

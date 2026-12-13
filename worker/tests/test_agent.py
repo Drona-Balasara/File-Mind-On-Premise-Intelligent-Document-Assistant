@@ -19,6 +19,7 @@ class FakeServer:
         self.token = token
         self.reports: list[tuple[int, str, dict]] = []
         self.heartbeats: list[dict] = []
+        self.claims: list[dict] = []
         self.conflict_on_report = False
         self.complete_status = 204
         self.down_for = 0  # refuse this many connections first, like a server still booting
@@ -45,6 +46,7 @@ class FakeServer:
             self.heartbeats.append(body)
             return httpx.Response(200, json={"state": "active", "lease_seconds": 60})
         if path == "/api/worker/tasks/claim":
+            self.claims.append(body)
             return (
                 httpx.Response(200, json=self.tasks.pop(0)) if self.tasks else httpx.Response(204)
             )
@@ -396,3 +398,31 @@ def test_thinking_on_a_model_that_cannot_think_is_refused_at_start():
     )
     with pytest.raises(ValueError, match="GENERATION_THINK=false"):
         Agent(settings, transport=httpx.MockTransport(server))
+
+
+def test_a_worker_with_ollama_says_which_models_it_has():
+    server = FakeServer()
+    agent = make_agent(server, caps="EMBED,GENERATE")
+    agent.run_once()
+    have = ["nomic-embed-text:latest", "qwen3.5:4b", "nomic-embed-text"]
+    assert server.claims[-1]["models"] == have
+    server.ollama_models.append("llama3.2:3b")  # an admin pulled a model
+    agent.heartbeat()
+    assert server.heartbeats[-1]["metrics"]["models"] == [*have[:2], "llama3.2:3b", have[2]]
+    agent.run_once()
+    assert "llama3.2:3b" in server.claims[-1]["models"]
+
+    extract = FakeServer()
+    make_agent(extract).run_once()
+    assert "models" not in extract.claims[-1]
+
+
+def test_generate_uses_the_model_the_task_names():
+    server = FakeServer([task(43, "GENERATE", {"query_id": "q", "model": "llama3.2:3b"})])
+    server.ollama_models.append("llama3.2:3b")
+    make_agent(server, caps="GENERATE").run_once()
+    path, body = server.ollama_calls[-1]
+    # llama3.2 cannot think: it answers without thinking instead of failing.
+    assert (path, body["model"], body["think"]) == ("/api/chat", "llama3.2:3b", False)
+    [(_, outcome, report)] = server.reports
+    assert (outcome, report["result"]["model"]) == ("complete", "llama3.2:3b")

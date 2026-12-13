@@ -20,18 +20,24 @@ def _http() -> httpx.Client:
     return _client
 
 
+def models() -> list[str]:
+    """The model tags Ollama has. A :latest tag is listed both ways, as people write it."""
+    r = _http().get("/api/tags")
+    r.raise_for_status()
+    names = [m["name"] for m in r.json().get("models", [])]
+    return names + [n.removesuffix(":latest") for n in names if n.endswith(":latest")]
+
+
 def check_model(model: str) -> None:
     """Fail at startup, with the fix, if Ollama is down or the model is not pulled."""
     try:
-        r = _http().get("/api/tags")
-        r.raise_for_status()
+        names = models()
     except httpx.HTTPError as e:
         raise ValueError(
             f"Ollama is not reachable at {_http().base_url}: {e}. Start Ollama, or set "
             "FILEMIND_WORKER_OLLAMA_URL."
         ) from e
-    names = {m["name"] for m in r.json().get("models", [])}
-    if model not in names and f"{model}:latest" not in names:
+    if model not in names:
         raise ValueError(f"Ollama has no model {model!r}. Run: ollama pull {model}")
 
 

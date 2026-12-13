@@ -1,10 +1,12 @@
 """GENERATE: write a cited answer with this PC's chat model, streaming it to the server.
 
-The server sends the prompt (numbered sources and the question). The model and its context
-size are this PC's own choice, so a stronger GPU can run a bigger model.
+The server sends the prompt (numbered sources and the question). The model is this PC's own
+choice, so a stronger GPU can run a bigger one, unless an admin chose one model for every
+worker: the task then names it. The context size is always this PC's.
 """
 
 import time
+from functools import cache
 from typing import Any
 
 from filemind_worker import ollama
@@ -37,14 +39,22 @@ def options() -> dict[str, Any]:
     return {"num_ctx": _num_ctx, "num_predict": _max_tokens}
 
 
+@cache
+def _can_think(model: str) -> bool:
+    return ollama.supports_thinking(model)
+
+
 @capability("GENERATE")
 def generate(payload: dict[str, Any], ctx: TaskContext) -> dict[str, Any]:
     # Ask for a prompt that fits, so the model never loses its instructions to truncation.
     budget = (_num_ctx - _max_tokens) * CHARS_PER_TOKEN
     messages = ctx.get(f"prompt?max_chars={budget}")["messages"]
+    model = payload.get("model") or _model
+    # The admin's model may not think; answering without thinking beats refusing to answer.
+    think = _think and (model == _model or _can_think(model))
     answer = ""
     last = time.monotonic()
-    for piece in ollama.chat_stream(_model, messages, options(), think=_think):
+    for piece in ollama.chat_stream(model, messages, options(), think=think):
         answer += piece
         if time.monotonic() - last >= PROGRESS_SECONDS:
             ctx.post("progress", {"answer": answer})
@@ -52,4 +62,4 @@ def generate(payload: dict[str, Any], ctx: TaskContext) -> dict[str, Any]:
     if not answer.strip():
         # Thinking counts toward max_tokens: a model can spend them all before answering.
         raise PermanentError("the model wrote no answer; it may have used all its tokens thinking")
-    return {"model": _model, "answer": answer}
+    return {"model": model, "answer": answer}

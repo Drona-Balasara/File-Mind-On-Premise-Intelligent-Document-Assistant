@@ -94,8 +94,10 @@ class Agent:
         load = metrics.collect()
         if self._models is not None:
             try:
-                self._models = ollama.models()  # an admin may have pulled or removed one
-            except httpx.HTTPError as e:
+                # An admin may have pulled or removed one. A short wait: a busy or hung Ollama
+                # must not hold up the heartbeat, or the running task's lease runs out.
+                self._models = ollama.models(timeout=5)
+            except Exception as e:  # an odd reply too: keep the last list, still send the beat
                 log.warning("Could not list Ollama's models: %s", e)
             load["models"] = self._models
         body = {"capabilities": self.capabilities, "metrics": load, "running": running}

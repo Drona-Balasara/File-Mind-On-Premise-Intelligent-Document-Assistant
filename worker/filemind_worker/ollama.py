@@ -20,9 +20,12 @@ def _http() -> httpx.Client:
     return _client
 
 
-def models() -> list[str]:
-    """The model tags Ollama has. A :latest tag is listed both ways, as people write it."""
-    r = _http().get("/api/tags")
+def models(timeout: float | None = None) -> list[str]:
+    """The model tags Ollama has. A :latest tag is listed both ways, as people write it.
+
+    timeout: seconds to wait. None: the client's own, which is long enough for model loads.
+    """
+    r = _http().get("/api/tags", timeout=timeout or httpx.USE_CLIENT_DEFAULT)
     r.raise_for_status()
     names = [m["name"] for m in r.json().get("models", [])]
     return names + [n.removesuffix(":latest") for n in names if n.endswith(":latest")]

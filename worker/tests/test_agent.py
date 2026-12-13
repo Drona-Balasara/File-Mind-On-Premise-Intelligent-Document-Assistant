@@ -4,7 +4,7 @@ import httpx
 import pytest
 from conftest import make_pdf
 
-from filemind_worker import capabilities, metrics
+from filemind_worker import capabilities, metrics, ollama
 from filemind_worker.agent import Agent, TokenRejected
 from filemind_worker.capabilities import generate
 from filemind_worker.config import Settings
@@ -415,6 +415,26 @@ def test_a_worker_with_ollama_says_which_models_it_has():
     extract = FakeServer()
     make_agent(extract).run_once()
     assert "models" not in extract.claims[-1]
+
+
+def test_a_heartbeat_goes_out_even_when_ollama_does_not_answer(monkeypatch):
+    server = FakeServer()
+    agent = make_agent(server, caps="EMBED")
+    agent.heartbeat()
+    have = server.heartbeats[-1]["metrics"]["models"]
+    waits = []
+
+    def stuck(timeout=None):
+        waits.append(timeout)
+        raise httpx.ReadTimeout("Ollama is busy loading a model")
+
+    monkeypatch.setattr(ollama, "models", stuck)
+    agent.heartbeat()
+    monkeypatch.setattr(ollama, "models", lambda timeout=None: {}["models"])  # an odd reply
+    agent.heartbeat()
+    # Both beats went out with the last list Ollama gave, after a short wait at most.
+    assert [h["metrics"]["models"] for h in server.heartbeats[-2:]] == [have, have]
+    assert waits == [5]
 
 
 def test_generate_uses_the_model_the_task_names():

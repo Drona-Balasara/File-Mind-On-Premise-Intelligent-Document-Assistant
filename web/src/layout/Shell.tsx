@@ -19,7 +19,7 @@ function typing(target: EventTarget | null): boolean {
 }
 
 export function Shell() {
-  const { user, signOut } = useAuth()
+  const { user } = useAuth()
   const navigate = useNavigate()
   const onBoard = useLocation().pathname.endsWith('/board')
   const [hint, setHint] = useState(() => !localStorage.getItem(HINT_KEY))
@@ -72,7 +72,7 @@ export function Shell() {
           <span className="account-email" title={user?.email}>
             {user?.email}
           </span>
-          <Button seed="sign-out" variant="quiet" onClick={signOut}>
+          <Button seed="sign-out" variant="quiet" onClick={() => navigate('/signout')}>
             Sign out
           </Button>
         </Island>

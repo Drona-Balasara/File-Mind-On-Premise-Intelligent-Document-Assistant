@@ -9,10 +9,10 @@ from fastapi.responses import FileResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app import answers, queue, storage
+from app import answers, model_tags, queue, storage
 from app.api.deps import CurrentWorker, SettingsDep
 from app.db import SessionDep
-from app.models import Chunk, Task, Worker
+from app.models import Capability, Chunk, Task, Worker
 from app.models import Query as QueryRow
 from app.schemas import (
     ClaimIn,
@@ -55,11 +55,24 @@ def heartbeat(
 )
 def claim(body: ClaimIn, worker: CurrentWorker, session: SessionDep, settings: SettingsDep) -> Any:
     lease = timedelta(seconds=settings.task_lease_seconds)
-    task = queue.claim_next(session, worker, body.capabilities, lease, body.models)
+    needs = model_tags.required(session)
+    # A worker that lacks the model a capability needs gets none of its tasks. One that does
+    # not report its models is not checked: it fails the task if the model is missing.
+    capabilities = [
+        c
+        for c in body.capabilities
+        if body.models is None or c not in needs or needs[c] in body.models
+    ]
+    task = queue.claim_next(session, worker, capabilities, lease)
     session.commit()
     if task is None:
         return Response(status_code=status.HTTP_204_NO_CONTENT)
-    return TaskOut.model_validate(task)
+    out = TaskOut.model_validate(task)
+    if task.type == Capability.GENERATE and Capability.GENERATE in needs:
+        # Named at claim, not when queued: a requeued or retried answer follows the admin's
+        # current choice instead of waiting for a model no worker has any more.
+        out.payload = {**out.payload, "model": needs[Capability.GENERATE]}
+    return out
 
 
 # EXTRACT returns a document's whole text, and uploads go up to FILEMIND_MAX_UPLOAD_MB (50):

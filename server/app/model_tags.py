@@ -9,6 +9,7 @@ on every worker, so it changes with a restart, not a click.
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
 from app.models import Capability, ModelConfig
 
 CONFIGURABLE = (Capability.GENERATE,)
@@ -21,3 +22,11 @@ def chosen(session: Session, capability: Capability) -> str | None:
 def generation_model(session: Session) -> str | None:
     """None: each worker uses its own model."""
     return chosen(session, Capability.GENERATE)
+
+
+def required(session: Session) -> dict[Capability, str]:
+    """The model each capability's tasks must run with. A capability not listed takes any."""
+    needs = {Capability.EMBED: get_settings().embedding_model}
+    if model := generation_model(session):
+        needs[Capability.GENERATE] = model
+    return needs

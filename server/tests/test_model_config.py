@@ -1,10 +1,12 @@
 """Admins choose the chat model; tasks go only to workers that have the model they need."""
 
+from datetime import UTC, datetime, timedelta
+
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from app import queue
-from app.models import AuditLog, Capability, Role, TaskStatus
+from app.models import AuditLog, Capability, Role, Task
 
 MODELS = "/api/admin/models"
 CLAIM = "/api/worker/tasks/claim"
@@ -50,43 +52,44 @@ def test_defaults_and_validation(client, admin, make_user, login):
     assert set_model(client, employee, "GENERATE", "x").status_code == 403
 
 
-def test_a_task_naming_a_model_goes_only_to_a_worker_that_has_it(client, db, admin):
-    task = queue.enqueue(db, Capability.GENERATE, {"query_id": "q", "model": "big:70b"})
-    db.commit()
-    token = client.post("/api/admin/workers", json={"name": "w"}, headers=admin).json()
-    auth = {"Authorization": f"Bearer {token['token']}"}
-
-    def claim(models):
-        body = {"capabilities": ["GENERATE"], **({"models": models} if models is not None else {})}
-        return client.post(CLAIM, json=body, headers=auth)
-
-    assert claim(["qwen3.5:4b"]).status_code == 204
-    r = claim(["qwen3.5:4b", "big:70b"])
-    assert (r.status_code, r.json()["id"]) == (200, task.id)
-    # A task naming no model, and a worker naming no models, are not checked.
-    free = queue.enqueue(db, Capability.GENERATE, {"query_id": "r"})
-    named = queue.enqueue(db, Capability.GENERATE, {"query_id": "s", "model": "big:70b"})
-    db.commit()
-    assert claim(["tiny:1b"]).json()["id"] == free.id
-    assert claim(None).json()["id"] == named.id
+def claim(client, auth, caps, models):
+    body = {"capabilities": caps, **({"models": models} if models is not None else {})}
+    return client.post(CLAIM, json=body, headers=auth)
 
 
-def test_choosing_a_chat_model_moves_queued_answers_to_it(client, db, admin):
-    queued = queue.enqueue(db, Capability.GENERATE, {"query_id": "q"}, priority=0)
-    running = queue.enqueue(db, Capability.GENERATE, {"query_id": "r"}, priority=0)
-    running.status = TaskStatus.RUNNING
+def test_a_worker_gets_only_tasks_whose_model_it_has(client, db, admin, worker):
+    auth = worker("pc", ["GENERATE", "EMBED"], ["big:70b"])
+    assert set_model(client, admin, "GENERATE", "big:70b").status_code == 200
+    answer = queue.enqueue(db, Capability.GENERATE, {"query_id": "q"})
+    embed = queue.enqueue(db, Capability.EMBED, {"model": "nomic-embed-text", "texts": ["x"]})
     db.commit()
 
-    r = set_model(client, admin, "GENERATE", "big:70b")
-    assert r.json() == {"capability": "GENERATE", "tag": "big:70b", "default_tag": None}
-    db.refresh(queued)
-    db.refresh(running)
-    assert queued.payload == {"query_id": "q", "model": "big:70b"}
-    assert running.payload == {"query_id": "r"}  # it already runs on a worker's own model
+    assert claim(client, auth, ["GENERATE"], ["qwen3.5:4b"]).status_code == 204
+    r = claim(client, auth, ["GENERATE"], ["qwen3.5:4b", "big:70b"])
+    assert (r.json()["id"], r.json()["payload"]) == (
+        answer.id,
+        {"query_id": "q", "model": "big:70b"},
+    )
+    # EMBED needs FILEMIND_EMBEDDING_MODEL. A worker that names no models is not checked.
+    assert claim(client, auth, ["EMBED"], ["big:70b"]).status_code == 204
+    assert claim(client, auth, ["EMBED"], None).json()["id"] == embed.id
 
+
+def test_a_requeued_answer_takes_the_chat_model_chosen_now(client, db, admin, worker):
+    auth = worker("pc", ["GENERATE"], ["big:70b", "qwen3.5:4b"])
+    answer = queue.enqueue(db, Capability.GENERATE, {"query_id": "q"}, priority=0)
+    db.commit()
+    set_model(client, admin, "GENERATE", "big:70b")
+    assert claim(client, auth, ["GENERATE"], None).json()["payload"]["model"] == "big:70b"
+
+    # The worker stops; meanwhile the admin lets each worker use its own model again.
+    db.execute(update(Task).values(lease_until=datetime.now(UTC) - timedelta(seconds=1)))
+    db.commit()
     set_model(client, admin, "GENERATE", None)
-    db.refresh(queued)
-    assert queued.payload == {"query_id": "q"}
+    r = claim(client, auth, ["GENERATE"], None)
+    assert (r.json()["id"], r.json()["payload"]) == (answer.id, {"query_id": "q"})
+    db.refresh(answer)
+    assert answer.payload == {"query_id": "q"}  # the model is never stored on the task
     entries = db.scalars(select(AuditLog).where(AuditLog.action == "model.set")).all()
     assert [e.detail for e in entries] == [
         {"from": None, "to": "big:70b"},

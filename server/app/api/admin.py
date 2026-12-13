@@ -3,7 +3,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
-from sqlalchemy import Text, delete, func, literal, select, update
+from sqlalchemy import delete, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -305,7 +305,7 @@ def set_model(
 ) -> ModelSetting:
     """Make every worker answer with one chat model, or with its own again (null).
 
-    Queued answers switch to the new model.
+    Answers take the model when a worker claims them, so queued ones switch too.
     """
     if capability not in model_tags.CONFIGURABLE:
         raise HTTPException(
@@ -325,16 +325,6 @@ def set_model(
             .values(capability=capability, **values)
             .on_conflict_do_update(index_elements=[ModelConfig.capability], set_=values)
         )
-    payload = (
-        Task.payload.op("||")(func.jsonb_build_object("model", body.tag))
-        if body.tag
-        else Task.payload.op("-")(literal("model", Text))
-    )
-    session.execute(
-        update(Task)
-        .where(Task.type == capability, Task.status == TaskStatus.QUEUED)
-        .values(payload=payload)
-    )
     record(
         session,
         "model.set",

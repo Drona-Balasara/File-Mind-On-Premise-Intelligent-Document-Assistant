@@ -104,25 +104,20 @@ def claim_next(
     worker: Worker,
     capabilities: Iterable[Capability],
     lease: timedelta,
-    models: list[str] | None = None,
 ) -> Task | None:
-    """Lease the most urgent queued task this worker can run, or return None.
-
-    models: the model tags this worker has. A task that names a model it lacks is left
-    for another worker. None: the worker did not say, so model is not checked.
-    """
+    """Lease the most urgent queued task this worker can run, or return None."""
     if worker.state != WorkerState.ACTIVE:
         return None
     now = datetime.now(UTC)
     requeue_expired(session, now)
     # SKIP LOCKED: concurrent claims pass over rows another transaction holds,
     # so no task is handed out twice and claimers never wait on each other.
-    query = select(Task).where(Task.status == TaskStatus.QUEUED, Task.type.in_(list(capabilities)))
-    if models is not None:
-        model = Task.payload["model"].astext
-        query = query.where(or_(model.is_(None), model.in_(models)))
     task = session.scalar(
-        query.order_by(Task.priority, Task.id).limit(1).with_for_update(skip_locked=True)
+        select(Task)
+        .where(Task.status == TaskStatus.QUEUED, Task.type.in_(list(capabilities)))
+        .order_by(Task.priority, Task.id)
+        .limit(1)
+        .with_for_update(skip_locked=True)
     )
     if task is None:
         return None

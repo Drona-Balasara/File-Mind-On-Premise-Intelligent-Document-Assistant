@@ -176,7 +176,12 @@ def stats(session: SessionDep, settings: SettingsDep) -> StatsOut:
     ):
         setattr(queue_now[Capability(type_)], status_, n)
 
-    finished = (Task.status.in_((TaskStatus.DONE, TaskStatus.DEAD)), Task.finished_at > day_ago)
+    # Up to `now` only: a worker can finish a task after it was read, which would be hour -1.
+    finished = (
+        Task.status.in_((TaskStatus.DONE, TaskStatus.DEAD)),
+        Task.finished_at > day_ago,
+        Task.finished_at <= now,
+    )
     # Hours counted back from now, so buckets need no time zone: 0 is the last 60 minutes.
     hours_ago = func.floor(func.extract("epoch", now - Task.finished_at) / 3600).label("h")
     throughput = [FinishedCount() for _ in range(24)]

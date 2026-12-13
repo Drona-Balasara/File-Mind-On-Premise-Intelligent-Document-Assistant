@@ -124,3 +124,14 @@ def test_stats_ignore_queued_tasks_with_no_worker(client, db, admin):
     body = client.get("/api/admin/stats", headers=admin).json()
     assert body["per_worker"] == []
     assert body["throughput"][23] == {"done": 1, "dead": 0}
+
+
+def test_stats_skip_a_task_that_finished_after_the_request_began(client, db, admin):
+    # A worker can finish a task between stats() reading the clock and running its queries.
+    queue.enqueue(db, Capability.OCR, {})
+    later = datetime.now(UTC) + timedelta(minutes=1)
+    db.execute(update(Task).values(status=TaskStatus.DONE, finished_at=later))
+    db.commit()
+    r = client.get("/api/admin/stats", headers=admin)
+    assert r.status_code == 200
+    assert sum(h["done"] for h in r.json()["throughput"]) == 0

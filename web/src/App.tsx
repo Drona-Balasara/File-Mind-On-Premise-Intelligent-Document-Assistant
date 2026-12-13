@@ -15,6 +15,7 @@ import { History } from './pages/History'
 import { Login } from './pages/Login'
 
 const Board = lazy(() => import('./pages/Board'))
+const ClusterMap = lazy(() => import('./admin/ClusterMap'))
 
 function RequireUser() {
   const { user } = useAuth()
@@ -67,6 +68,14 @@ const router = createBrowserRouter(
       <Route path="/admin" element={<RequireAdmin />}>
         <Route index element={<Navigate to="dashboard" replace />} />
         <Route path="dashboard" element={<Dashboard />} />
+        <Route
+          path="cluster"
+          element={
+            <Suspense fallback={<p className="muted hand">Drawing the cluster…</p>}>
+              <ClusterMap />
+            </Suspense>
+          }
+        />
         <Route path="workers" element={<Workers />} />
         <Route path="tasks" element={<Tasks />} />
         <Route path="users" element={<Users />} />

@@ -130,6 +130,9 @@ class Task(Base):
             postgresql_where=text("status = 'queued'"),
         ),
         Index("ix_tasks_running_lease", "lease_until", postgresql_where=text("status = 'running'")),
+        # Serves the admin pages, polled every few seconds: failed tasks, and tasks finished in
+        # the last 24 hours. Tasks are never deleted, so without it each poll reads them all.
+        Index("ix_tasks_status_finished", "status", "finished_at"),
     )
 
     id: Mapped[int] = mapped_column(BigInteger, Identity(always=True), primary_key=True)

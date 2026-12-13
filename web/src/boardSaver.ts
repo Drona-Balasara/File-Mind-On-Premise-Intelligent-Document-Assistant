@@ -6,39 +6,73 @@
 
 export type SaveStatus = 'saved' | 'saving' | 'failed' | 'conflict'
 
+type Board = { elements: readonly object[]; updated_at: string | null }
 type Save = (elements: readonly object[], base: string | null) => Promise<{ updated_at: string | null }>
 
-export function boardSaver(save: Save, onStatus: (status: SaveStatus) => void, delayMs = 1000) {
+/** JSON with object keys sorted: Postgres JSONB returns keys in its own order. */
+const canonical = (json: string) =>
+  JSON.stringify(JSON.parse(json), (_, v) =>
+    v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort()) : v,
+  )
+
+export function boardSaver(
+  save: Save,
+  load: () => Promise<Board>,
+  onStatus: (status: SaveStatus) => void,
+  delayMs = 1000,
+) {
   let lastSaved = '' // the scene on the server, as JSON
   let base: string | null = null // the server's version of lastSaved
   let pending: string | null = null // the newest unsaved scene, as JSON
-  let inFlight = false
+  let unconfirmed: string | null = null // a scene whose save failed: it may have landed anyway
   let conflict = false
+  let running: Promise<void> | null = null
   let timer: ReturnType<typeof setTimeout> | undefined
 
-  function flush() {
+  async function drain() {
+    while (pending !== null && !conflict) {
+      const json = pending
+      pending = null
+      try {
+        base = (await save(JSON.parse(json), base)).updated_at
+        lastSaved = json
+        unconfirmed = null
+      } catch (e) {
+        pending ??= json // retried with the next edit or flush
+        if ((e as { status?: number }).status !== 409) {
+          unconfirmed = json // the server may have saved it before the connection failed
+          onStatus('failed')
+          return
+        }
+        // Refused: another tab saved, or this tab's own failed save landed after all.
+        if (unconfirmed !== null) {
+          const server = await load().catch(() => null)
+          if (!server) {
+            onStatus('failed')
+            return
+          }
+          if (canonical(JSON.stringify(server.elements)) === canonical(unconfirmed)) {
+            lastSaved = unconfirmed
+            base = server.updated_at
+            unconfirmed = null
+            continue // it landed: send the newest scene on top of it
+          }
+        }
+        conflict = true
+        onStatus('conflict')
+        return
+      }
+    }
+    if (pending === null) onStatus('saved')
+  }
+
+  /** Save what is waiting. The promise settles when no save is running. */
+  function flush(): Promise<void> {
     clearTimeout(timer)
-    const json = pending
-    if (inFlight || conflict || json === null) return
-    pending = null
-    inFlight = true
-    save(JSON.parse(json), base)
-      .then(
-        (saved) => {
-          lastSaved = json
-          base = saved.updated_at
-        },
-        (e: { status?: number }) => {
-          pending ??= json // retried with the next edit or flush, unless it conflicts
-          conflict = e.status === 409
-          onStatus(conflict ? 'conflict' : 'failed')
-        },
-      )
-      .finally(() => {
-        inFlight = false
-        if (pending !== null && pending !== json) flush()
-        else if (pending === null) onStatus('saved')
-      })
+    running ??= drain().finally(() => {
+      running = null
+    })
+    return running
   }
 
   return {
@@ -57,12 +91,12 @@ export function boardSaver(save: Save, onStatus: (status: SaveStatus) => void, d
       clearTimeout(timer)
       timer = setTimeout(flush, delayMs)
     },
-    /** Save now: on leaving the board, or for a note added on purpose. */
+    /** Save now: on leaving the board, or for a note added on purpose. Settles when saved. */
     now(elements?: readonly object[]) {
       if (elements) pending = JSON.stringify(elements)
-      flush()
+      return flush()
     },
     /** Something is not on the server yet. */
-    unsaved: () => pending !== null || inFlight,
+    unsaved: () => pending !== null || running !== null,
   }
 }

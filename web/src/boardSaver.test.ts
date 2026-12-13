@@ -26,7 +26,14 @@ function fakeServer() {
         },
       })
     })
-  return { calls, save }
+  // What a GET of the board returns: set by a test whose save landed though its reply was lost.
+  const fake = {
+    calls,
+    save,
+    stored: { elements: [] as readonly object[], updated_at: null as string | null },
+    load: () => Promise.resolve(fake.stored),
+  }
+  return fake
 }
 
 const scene = (...ids: string[]) => ids.map((id) => ({ id }))
@@ -41,7 +48,7 @@ describe('boardSaver', () => {
 
   it('ignores changes that are not edits and saves an edit after a pause', async () => {
     const server = fakeServer()
-    const saver = boardSaver(server.save, (s) => status.push(s))
+    const saver = boardSaver(server.save, server.load, (s) => status.push(s))
     saver.loaded(scene('a'), null)
     saver.change(scene('a')) // a selection or scroll: same scene
     expect(status).toEqual([])
@@ -58,7 +65,7 @@ describe('boardSaver', () => {
 
   it('sends one save at a time, the newest scene last, and says saved only at the end', async () => {
     const server = fakeServer()
-    const saver = boardSaver(server.save, (s) => status.push(s))
+    const saver = boardSaver(server.save, server.load, (s) => status.push(s))
     saver.change(scene('1'))
     await vi.advanceTimersByTimeAsync(1000)
     saver.change(scene('1', '2'))
@@ -76,7 +83,7 @@ describe('boardSaver', () => {
 
   it('keeps a failed scene and retries it on the next flush', async () => {
     const server = fakeServer()
-    const saver = boardSaver(server.save, (s) => status.push(s))
+    const saver = boardSaver(server.save, server.load, (s) => status.push(s))
     saver.change(scene('x'))
     await vi.advanceTimersByTimeAsync(1000)
     await server.calls[0].fail()
@@ -91,7 +98,7 @@ describe('boardSaver', () => {
 
   it('saves a note at once, queued behind a running save', async () => {
     const server = fakeServer()
-    const saver = boardSaver(server.save, (s) => status.push(s))
+    const saver = boardSaver(server.save, server.load, (s) => status.push(s))
     saver.change(scene('old'))
     await vi.advanceTimersByTimeAsync(1000)
     saver.now(scene('old', 'note'))
@@ -100,9 +107,27 @@ describe('boardSaver', () => {
     expect(server.calls.at(-1)?.elements).toEqual(scene('old', 'note'))
   })
 
+  it('carries on when its own failed save landed after all, though the reply was lost', async () => {
+    const server = fakeServer()
+    const saver = boardSaver(server.save, server.load, (s) => status.push(s))
+    saver.loaded([], 'v0')
+    saver.change([{ id: 'a', x: 1 }])
+    await vi.advanceTimersByTimeAsync(1000)
+    server.stored = { elements: [{ x: 1, id: 'a' }], updated_at: 'v1' } // saved, keys reordered
+    await server.calls[0].fail() // ...but the connection dropped before the reply
+    expect(status.at(-1)).toBe('failed')
+
+    saver.change([{ id: 'a', x: 1 }, { id: 'b', x: 2 }])
+    await vi.advanceTimersByTimeAsync(1000)
+    await server.calls[1].fail(409) // built on v0, but the board is at v1
+    expect(server.calls.map((c) => c.base)).toEqual(['v0', 'v0', 'v1'])
+    await server.calls[2].ok()
+    expect(status.at(-1)).toBe('saved') // never a conflict with itself
+  })
+
   it('builds each save on the last version, and stops when another tab saved first', async () => {
     const server = fakeServer()
-    const saver = boardSaver(server.save, (s) => status.push(s))
+    const saver = boardSaver(server.save, server.load, (s) => status.push(s))
     saver.loaded(scene('a'), 'v-loaded')
     saver.change(scene('a', 'b'))
     await vi.advanceTimersByTimeAsync(1000)

@@ -43,7 +43,10 @@ export default function Board() {
   const [board, setBoard] = useState<BoardData | null>(null)
   const [error, setError] = useState('')
   const [saved, setSaved] = useState<SaveStatus>('saved')
-  const saver = useMemo(() => boardSaver((elements, base) => saveBoard(id, elements, base), setSaved), [id])
+  const saver = useMemo(
+    () => boardSaver((elements, base) => saveBoard(id, elements, base), () => getBoard(id), setSaved),
+    [id],
+  )
   // "Sketch this answer" passes a note in the navigation state. Read it once: it is cleared
   // below, so a reload does not add it again.
   const [note] = useState(() => (location.state as { note?: SketchNote } | null)?.note)

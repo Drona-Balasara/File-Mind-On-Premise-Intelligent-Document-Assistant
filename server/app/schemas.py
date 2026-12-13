@@ -151,7 +151,8 @@ class TaskOut(BaseModel):
 
 class ClaimIn(BaseModel):
     capabilities: list[Capability] = Field(min_length=1)
-    # The Ollama model tags this worker has. Tasks naming another model go to other workers.
+    # The Ollama model tags this worker has. A worker that lacks the model a capability needs
+    # gets none of its tasks. None: not checked.
     models: list[Annotated[str, Field(max_length=200)]] | None = Field(default=None, max_length=500)
 
 

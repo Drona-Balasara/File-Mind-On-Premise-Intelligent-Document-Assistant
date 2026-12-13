@@ -62,7 +62,8 @@ class Agent:
             log.info("Ollama at %s has %s", settings.ollama_url, settings.generation_model)
         self.settings = settings
         self.capabilities = settings.capability_list
-        # Sent with each claim, so the server hands this PC only tasks naming a model it has.
+        # Sent with each claim: the server gives this PC no tasks of a capability whose model
+        # (the embedding model, or the chat model an admin chose) it lacks.
         self._models = ollama.models() if {"EMBED", "GENERATE"} & set(self.capabilities) else None
         # Last file downloaded, by sha256: the OCR tasks of one scan all need the same file.
         self._file_cache: tuple[str, bytes] | None = None

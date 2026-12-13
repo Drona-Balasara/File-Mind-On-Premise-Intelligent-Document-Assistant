@@ -2,7 +2,7 @@
 
 On-premise, AI-powered document assistant. Employees upload documents and ask questions in natural language. A Main Server splits the work into tasks, and Worker PCs on the local network run OCR, embeddings and a local LLM. No document leaves the LAN.
 
-> Status: **v0.8.0 — employee web app.** Employees sign in to a hand-drawn web app: upload documents and watch them being read, ask questions and read cited answers as they stream in, browse their history, and sketch on a whiteboard per document. Workers extract, OCR, embed and answer on the LAN. The admin screens arrive in v0.9. See [what works today](#what-works-today), the [roadmap](#roadmap) and the [CHANGELOG](CHANGELOG.md).
+> Status: **v0.9.0 — admin web app.** Employees sign in to a hand-drawn web app: upload documents and watch them being read, ask questions and read cited answers as they stream in, browse their history, and sketch on a whiteboard per document. Admins get their own area: a live map of the cluster, a dashboard, workers, a task board, users, the chat model and the audit log. Workers extract, OCR, embed and answer on the LAN. Summaries and load-aware scheduling arrive in v0.10. See [what works today](#what-works-today), the [roadmap](#roadmap) and the [CHANGELOG](CHANGELOG.md).
 
 ## Architecture
 
@@ -36,6 +36,8 @@ On-premise, AI-powered document assistant. Employees upload documents and ask qu
 | Questions | `POST /api/queries` answers a question from your documents with a local LLM (default `qwen3.5:4b`), citing sources as [1], [2]. The answer streams back as Server-Sent Events. `GET /api/queries` is your question history. | v0.7.0 |
 | Web app | A hand-drawn web app for employees: sign in, upload with progress, document status, delete, ask with streamed answers and clickable citations, stop an answer (the worker stops too), history. Keyboard shortcuts 1 to 3, light and dark mode, borders that draw themselves in. | v0.8.0 |
 | Boards | Each document has an Excalidraw whiteboard, saved as you draw. *Sketch this answer* puts a question and its answer on the board as a note. A second tab or PC can never silently overwrite a board. | v0.8.0 |
+| Admin area | A dashboard (the cluster in one sentence, tasks finished per hour, the queue, the work each worker did) and a live hand-drawn map of the server and its workers. Workers: state, metrics and models; drain, disable or give a new token. A task board with retry. Users: add, change role, turn off, set a new password (both sign the user out at once). The audit log with filters. Keys 1 to 7 switch tools. | v0.9.0 |
+| Models | An admin chooses the chat model the workers answer with, from the models the online workers have. Workers report their Ollama models, and a worker only gets tasks whose model it has. The embedding model stays `FILEMIND_EMBEDDING_MODEL` in the server's `.env`. | v0.9.0 |
 
 The API docs are at `http://127.0.0.1:8000/docs` while the server runs.
 
@@ -70,12 +72,13 @@ docker compose -f ../deploy/compose.yaml exec db createdb -U filemind filemind_t
 FILEMIND_TEST_DATABASE_URL=postgresql+psycopg://filemind:<password>@127.0.0.1:5432/filemind_test uv run pytest
 
 # Worker (one per PC; Windows or macOS)
-# An admin registers the worker first: POST /api/admin/workers returns its token once.
+# An admin registers the worker first, on the Workers page (or POST /api/admin/workers),
+# which shows its token once.
 # OCR needs Tesseract: the UB Mannheim installer on Windows, `brew install tesseract` on macOS.
 # EMBED needs Ollama (ollama.com) running, with the model pulled: `ollama pull nomic-embed-text`.
 # Every EMBED worker must serve the same embedding model.
-# GENERATE needs a chat model, chosen per PC: `ollama pull qwen3.5:4b` (or a bigger one on a
-# stronger GPU, set with FILEMIND_WORKER_GENERATION_MODEL).
+# GENERATE needs a chat model: `ollama pull qwen3.5:4b`. Each PC uses its own
+# (FILEMIND_WORKER_GENERATION_MODEL) unless an admin picks one for all on the Models page.
 cd worker && uv sync
 cp .env.example .env                    # then set the server URL, token and capabilities
 uv run python -m filemind_worker        # Ctrl+C once: finish the task; twice: stop now
@@ -98,8 +101,8 @@ npm run lint && npm test && npm run build
 | v0.6.0 | Embeddings and hybrid retrieval (pgvector + full-text) | ✅ Done |
 | v0.7.0 | Question answering with citations and streamed answers | ✅ Done |
 | v0.8.0 | Hand-drawn design system and Employee UI | ✅ Done |
-| v0.9.0 | Admin UI: live cluster map, workers, tasks, users, audit | ⏭️ Next |
-| v0.10.0 | Distributed extras: map-reduce summaries, load-aware scheduling | Planned |
+| v0.9.0 | Admin UI: live cluster map, workers, tasks, users, audit | ✅ Done |
+| v0.10.0 | Distributed extras: map-reduce summaries, load-aware scheduling | ⏭️ Next |
 | v1.0.0 | Hardening: TLS, rate limits, metrics, backups, end-to-end tests, docs | Planned |
 
 Each finished milestone has a git tag (`v0.X.0`) and a CHANGELOG entry.

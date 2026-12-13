@@ -5,6 +5,65 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-13
+
+### Added
+- The admin area at `/admin`, in the same hand-drawn look, with its own toolbar of seven tools switched with the keys 1 to 7. Employees who open it go back to their documents, and the server refuses them anyway. Admins switch areas from the account island.
+  - Dashboard: the cluster's state in one hand-written sentence, with the numbers that need attention marked. Below it, tasks finished per hour over the last 24 hours (with a note pointing at the busiest hour), the queue by task type, and the work each worker did.
+  - Cluster map: the Main Server and every worker as hand-drawn boxes on a view-only Excalidraw canvas, redrawn from the heartbeats every 3 s. A box's colour is its state, an offline worker is dashed, and a bold arrow labelled with the task marks work in flight. A list beside it says the same in words.
+  - Workers: each PC with its state (online, busy, draining, disabled, offline), last heartbeat, capabilities, running task, CPU, memory, GPU, Ollama models and version. Drain, resume, disable and new token. A new worker's token is shown once, in a box that selects it on focus.
+  - Tasks: a board of sticky notes in four columns (waiting, running, done, failed), the newest 30 of each. Failed tasks have a Retry button.
+  - Users: add a user with a first password and a role, change a role, turn an account off or on, and set a new password. Your own row cannot demote or turn you off.
+  - Models: the embedding and chat model in use, the online workers that lack each one, and the `ollama pull` command that fixes it.
+  - Audit log: filter by kind of action, by who did it and by dates, 50 entries at a time. Actions read as plain sentences, with names instead of ids.
+- Admin API:
+  - `PATCH /api/admin/users/{id}` changes a user's role, active state or password.
+  - `GET /api/admin/workers` now says whether each worker is online (a heartbeat within `FILEMIND_WORKER_OFFLINE_SECONDS`, 30 by default) and which tasks it is running.
+  - `GET /api/admin/stats` returns the dashboard's numbers.
+  - `GET /api/admin/audit` lists the audit log, newest first, filtered by action prefix, actor and time, and paged by id.
+  - `GET /api/admin/models` and `PUT /api/admin/models/GENERATE`. The change is recorded in the audit log.
+- The chat model can be chosen for all workers. Migration 0008 adds `model_config`, and migration 0009 limits it to the chat model. With no choice made, each worker answers with its own `FILEMIND_WORKER_GENERATION_MODEL`, as before.
+- Workers report their Ollama models at start, with each heartbeat and with each claim. A worker only gets tasks whose model it has. A GENERATE task is handed out with the chat model chosen at that moment. If that model cannot think, the worker answers without thinking instead of failing.
+- Charts are drawn with rough.js, which the borders already use, instead of roughViz. roughViz is unmaintained and pulls in old d3 modules with a known advisory.
+
+### Changed
+- The embedding model stays `FILEMIND_EMBEDDING_MODEL` in the server's `.env`: it re-embeds every document and must match on every worker, so it is a settings change, not a click. When the server restarts with a new one, embedding batches still queued for the old model are dropped and queued again, and a vector a running batch made with the old model is queued again.
+- Choosing a chat model that no online worker has gets 409, with the `ollama pull` command to run first.
+
+### Security
+- Setting a new password or turning a user off ends their sessions at once:
+  - Their refresh tokens are deleted. They are not marked revoked, so an old cookie shown later is simply unknown and does not raise a false theft alarm.
+  - Each access token now carries a stamp of the password (an HMAC of its hash). Every request checks it against the current password, as it already did for role and active state.
+  - Access tokens issued before 0.9.0 have no stamp. The web app gets a 401, refreshes once and carries on.
+- Every new route sits on the admin router and needs the admin role. Admin replies never include token or password hashes.
+- The audit log's action filter is matched literally: `_` and `%` are not wildcards. A password change is recorded as `password_reset`, never as the password.
+
+### Performance
+- Migration 0010 indexes `tasks (status, finished_at)`. The dashboard polls every 5 s and the map every 3 s, and tasks are never deleted. On 300,000 tasks, both stats queries use the index and take under 1 ms.
+
+### Reliability
+- The dashboard counts only tasks finished by the time it asks. A task finished in between used to land in hour -1 and fail the request.
+- Disabled workers are left out of the dashboard's total, so retiring a PC no longer keeps the dashboard red.
+- A heartbeat waits at most 5 s for Ollama's model list, and any failure keeps the last list. A hung Ollama no longer holds the heartbeat until the running task's lease runs out.
+- The audit page ignores a reply that arrives after the filters changed.
+
+### Accessibility
+- Every chart is one labelled image for screen readers, with its numbers in a table under it. Each mark has a fixed seed, so a chart redrawn every 5 s does not wiggle.
+- Each confirm box is named by its own title, so two on one page are no longer both announced by the first one's heading.
+- The cluster map's zoom buttons are reachable and named. The map shows neither Excalidraw's menu, whose button has no name, nor Help, which links to Excalidraw's sites.
+- Below 1280 px the admin tools show only their icon and key, and a tooltip names each one. Wide tables scroll inside their island on a phone.
+
+### Verified
+- In the browser, with the RTX 3050 PC as a real worker (EXTRACT, OCR, EMBED, GENERATE) and a stand-in OCR-only second worker:
+  - The dashboard, cluster map (idle, busy, offline and dark), workers, task board, users, models and audit pages, as an admin.
+  - A new worker's token shown whole, the disable and new-token confirm boxes named by their own titles, and a mistyped chat model refused with the pull command.
+  - Questions answered while the map showed the GENERATE task in flight.
+  - Dark mode, and a 390 px wide phone screen, without overflow.
+
+### Known limitations
+- The chat model is chosen for all workers at once, not per worker.
+- The cluster map cannot be saved as an image any more.
+
 ## [0.8.0] - 2026-12-13
 
 ### Added

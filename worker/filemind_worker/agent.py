@@ -133,6 +133,9 @@ class Agent:
             result = HANDLERS[task["type"]](task["payload"], ctx)
         except PermanentError as e:
             self._report(task_id, "fail", {"error": _clip(e), "retryable": False})
+        except LeaseLost:
+            # Not a failure: the asker pressed Stop, or the lease ran out. Nothing to report.
+            log.info("Task %s: taken back by the server; stopped", task_id)
         except KeyboardInterrupt:
             # Second Ctrl+C: give the task back now instead of waiting for the lease to expire.
             self._report(task_id, "fail", {"error": "worker stopped", "retryable": True})

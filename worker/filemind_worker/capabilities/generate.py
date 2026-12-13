@@ -10,7 +10,9 @@ from typing import Any
 from filemind_worker import ollama
 from filemind_worker.capabilities import PermanentError, TaskContext, capability
 
-PROGRESS_SECONDS = 0.25  # how often the answer so far goes to the server
+# How often the answer so far goes to the server, also while the model thinks: the reply
+# (409) is how the worker learns that the asker pressed Stop.
+PROGRESS_SECONDS = 0.25
 # Conservative: English averages about 4 characters per token, many languages fewer.
 CHARS_PER_TOKEN = 3
 MIN_PROMPT_TOKENS = 2000

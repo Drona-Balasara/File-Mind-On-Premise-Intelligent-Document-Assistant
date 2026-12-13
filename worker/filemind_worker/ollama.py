@@ -50,7 +50,8 @@ def load(model: str, options: dict[str, Any]) -> None:
 def chat_stream(
     model: str, messages: list[dict[str, str]], options: dict[str, Any], *, think: bool
 ) -> Iterator[str]:
-    """Yield the answer as it is written, piece by piece. Thinking is not part of it."""
+    """Yield the answer as it is written, piece by piece. Thinking is not part of it: each
+    thinking step yields "", so the caller can still check in with the server meanwhile."""
     body = {
         "model": model,
         "messages": messages,
@@ -68,7 +69,8 @@ def chat_stream(
             part = json.loads(line)
             if "error" in part:
                 raise RuntimeError(f"Ollama: {part['error']}")
-            if piece := part.get("message", {}).get("content"):
+            piece = part.get("message", {}).get("content", "")
+            if piece or not part.get("done"):
                 yield piece
 
 

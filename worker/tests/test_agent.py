@@ -320,6 +320,33 @@ def test_generate_streams_progress_then_completes(monkeypatch):
     assert server.prompt_queries == ["max_chars=36864"]  # (16384 - 4096) tokens * 3 chars
 
 
+def test_generate_stops_when_the_asker_stops_even_while_the_model_thinks(monkeypatch):
+    monkeypatch.setattr(generate, "PROGRESS_SECONDS", 0)
+    server = FakeServer([task(43, "GENERATE", {"query_id": "q"})])
+    server.chat_pieces = ["", "", "never written"]  # thinking steps carry no answer text
+    server.conflict_on_report = True  # the asker pressed Stop: the task is no longer ours
+    posts = []
+    real = server.__call__
+
+    def spy(request):
+        if request.url.path.startswith("/api/worker/tasks/43/"):
+            posts.append((request.url.path.split("/")[-1], json.loads(request.content or b"{}")))
+        return real(request)
+
+    agent = Agent(
+        Settings(
+            server_url="http://server",
+            token="fmw_good",
+            capabilities="GENERATE",
+            ollama_url="http://ollama",
+        ),
+        transport=httpx.MockTransport(spy),
+    )
+    assert agent.run_once() is True
+    # Stopped at the first check-in, during thinking; no failure is reported.
+    assert [p for p in posts if p[0] != "prompt"] == [("progress", {"answer": ""})]
+
+
 def test_generate_for_a_deleted_question_fails_permanently():
     server = FakeServer([task(41, "GENERATE", {"query_id": "gone"})])
     server.prompt_gone = True

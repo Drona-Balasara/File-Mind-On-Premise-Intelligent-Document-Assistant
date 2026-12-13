@@ -20,6 +20,7 @@ from app import metrics
 request_id: ContextVar[str | None] = ContextVar("request_id", default=None)
 _VALID_ID = re.compile(r"[A-Za-z0-9._-]{1,64}")  # nothing that could forge a log line
 _access = logging.getLogger("app.access")
+_log = logging.getLogger(__name__)
 # Each idle worker claims every second, and an answer posts progress several times a second:
 # their successful calls would bury the rest. Errors on these routes still log at INFO.
 _QUIET = {
@@ -76,7 +77,11 @@ def setup(as_json: bool) -> None:
 
 
 class RequestLog:
-    """ASGI middleware: give the request an id, return it, then log and count the request."""
+    """ASGI middleware: give the request an id, return it, then log and count the request.
+
+    It also answers an unhandled error: Starlette would, from outside this middleware, where
+    the id is gone. So the traceback and the 500 both carry the id.
+    """
 
     def __init__(self, app: ASGIApp) -> None:
         self.app = app
@@ -90,16 +95,25 @@ class RequestLog:
         token = request_id.set(rid)
         start = time.perf_counter()
         status = 500  # unless a response starts
+        started = False
 
         async def send_with_id(message: Message) -> None:
-            nonlocal status
+            nonlocal status, started
             if message["type"] == "http.response.start":
-                status = message["status"]
+                status, started = message["status"], True
                 message["headers"] = [*message.get("headers", []), (b"x-request-id", rid.encode())]
             await send(message)
 
         try:
             await self.app(scope, receive, send_with_id)
+        except Exception:
+            _log.exception("Unhandled error in %s %s", scope["method"], scope["path"])
+            if not started:  # else the client sees the response cut short
+                headers = [(b"content-type", b"text/plain; charset=utf-8")]
+                await send_with_id(
+                    {"type": "http.response.start", "status": 500, "headers": headers}
+                )
+                await send_with_id({"type": "http.response.body", "body": b"Internal Server Error"})
         finally:
             seconds = time.perf_counter() - start
             route = getattr(scope.get("route"), "path", None)  # /api/documents/{document_id}

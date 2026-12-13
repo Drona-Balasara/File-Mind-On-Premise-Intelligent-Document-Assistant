@@ -4,6 +4,9 @@ import io
 import json
 import logging
 
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
 from app import logs
 
 
@@ -45,3 +48,26 @@ def test_polling_logs_only_its_errors(client, caplog):
         "POST /api/worker/heartbeat 401": logging.INFO,
         "GET /api/documents 401": logging.INFO,
     }
+
+
+def test_an_unhandled_error_keeps_its_request_id():
+    app = FastAPI()
+    app.add_middleware(logs.RequestLog)
+
+    @app.get("/boom")
+    def boom() -> None:
+        raise RuntimeError("boom")
+
+    out = io.StringIO()
+    handler = logging.StreamHandler(out)
+    handler.addFilter(logs._RequestId())
+    handler.setFormatter(logs.JsonFormatter())
+    errors = logging.getLogger("app.logs")
+    errors.addHandler(handler)
+    try:
+        r = TestClient(app).get("/boom", headers={"X-Request-ID": "req-9"})
+    finally:
+        errors.removeHandler(handler)
+    assert (r.status_code, r.headers["x-request-id"]) == (500, "req-9")
+    line = json.loads(out.getvalue())
+    assert line["request_id"] == "req-9" and "RuntimeError: boom" in line["error"]

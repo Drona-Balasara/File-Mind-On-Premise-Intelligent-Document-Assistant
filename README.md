@@ -2,7 +2,7 @@
 
 On-premise, AI-powered document assistant. Employees upload documents and ask questions in natural language. A Main Server splits the work into tasks, and Worker PCs on the local network run OCR, embeddings and a local LLM. No document leaves the LAN.
 
-> Status: **v0.8.0, being finished — employee web app.** Employees sign in to a hand-drawn web app: upload documents and watch them being read, ask questions and read cited answers as they stream in, browse their history, and sketch on a whiteboard per document. Workers extract, OCR, embed and answer on the LAN. The admin screens arrive in v0.9. See [what works today](#what-works-today), the [roadmap](#roadmap) and the [CHANGELOG](CHANGELOG.md).
+> Status: **v0.8.0 — employee web app.** Employees sign in to a hand-drawn web app: upload documents and watch them being read, ask questions and read cited answers as they stream in, browse their history, and sketch on a whiteboard per document. Workers extract, OCR, embed and answer on the LAN. The admin screens arrive in v0.9. See [what works today](#what-works-today), the [roadmap](#roadmap) and the [CHANGELOG](CHANGELOG.md).
 
 ## Architecture
 
@@ -34,8 +34,8 @@ On-premise, AI-powered document assistant. Employees upload documents and ask qu
 | Ingestion | Upload documents (deduplicated per user). Each scanned page is OCRed as its own task, so several PCs share one scan. Text is chunked with page ranges. | v0.5.0 |
 | Search | Workers embed chunks with Ollama (`nomic-embed-text`). `POST /api/search` combines meaning search (pgvector) and keyword search, and only searches your own documents. | v0.6.0 |
 | Questions | `POST /api/queries` answers a question from your documents with a local LLM (default `qwen3.5:4b`), citing sources as [1], [2]. The answer streams back as Server-Sent Events. `GET /api/queries` is your question history. | v0.7.0 |
-| Web app | A hand-drawn web app for employees: sign in, upload with progress, document status, delete, ask with streamed answers and clickable citations, stop an answer (the worker stops too), history. Keyboard shortcuts 1 to 3, light and dark mode. | v0.8.0 |
-| Boards | Each document has an Excalidraw whiteboard, saved as you draw. *Sketch this answer* puts a question and its answer on the board as a note. | v0.8.0 |
+| Web app | A hand-drawn web app for employees: sign in, upload with progress, document status, delete, ask with streamed answers and clickable citations, stop an answer (the worker stops too), history. Keyboard shortcuts 1 to 3, light and dark mode, borders that draw themselves in. | v0.8.0 |
+| Boards | Each document has an Excalidraw whiteboard, saved as you draw. *Sketch this answer* puts a question and its answer on the board as a note. A second tab or PC can never silently overwrite a board. | v0.8.0 |
 
 The API docs are at `http://127.0.0.1:8000/docs` while the server runs.
 
@@ -97,8 +97,8 @@ npm run lint && npm test && npm run build
 | v0.5.0 | Ingestion: uploads, OCR fan-out, chunking | ✅ Done |
 | v0.6.0 | Embeddings and hybrid retrieval (pgvector + full-text) | ✅ Done |
 | v0.7.0 | Question answering with citations and streamed answers | ✅ Done |
-| v0.8.0 | Hand-drawn design system and Employee UI | 🔨 Finishing |
-| v0.9.0 | Admin UI: live cluster map, workers, tasks, users, audit | Planned |
+| v0.8.0 | Hand-drawn design system and Employee UI | ✅ Done |
+| v0.9.0 | Admin UI: live cluster map, workers, tasks, users, audit | ⏭️ Next |
 | v0.10.0 | Distributed extras: map-reduce summaries, load-aware scheduling | Planned |
 | v1.0.0 | Hardening: TLS, rate limits, metrics, backups, end-to-end tests, docs | Planned |
 

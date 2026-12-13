@@ -5,6 +5,60 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-13
+
+### Added
+- The employee web app at `/app`, in File Mind's own hand-drawn look:
+  - The design system: rough.js borders drawn by a `Sketch` wrapper with a fixed seed per element, Excalifont for headings and controls, Nunito for long text, a dotted whiteboard canvas and floating islands. There is a dark mode, and every border draws itself in, as if by pen, when it appears.
+  - A toolbar with Documents, Ask and History, switched with the keys 1 to 3. A skip link, and a first-visit hint.
+  - Sign-in. The access token stays in memory. The httpOnly refresh cookie restores the session after a reload, and a second tab no longer signs the first one out.
+  - Documents: drop or choose files, with upload progress, each document's state (reading, ready, failed), and delete after a hand-drawn confirm box.
+  - Ask: the answer streams in as it is written, and its citations link to the numbered sources. Stop cancels the answer on the server too, so the worker stops writing it and its GPU is free for the next question.
+  - History: past questions, newest first, each opening to its answer and sources. A stopped question says so in grey.
+- Document Boards: an Excalidraw whiteboard for each document, at `/app/documents/{id}/board`, saved a second after each edit.
+  - *Sketch this answer* puts a question and its answer on the board of its first cited document, as a sticky note.
+  - Migration 0006 adds the `boards` table. A board is deleted with its document.
+  - `GET` and `PUT /api/documents/{id}/board`, for the document's owner only. A save holds at most 20,000 elements and 4 MB, and no images.
+- `POST /api/queries/{id}/stop` stops a question for its asker. Migration 0007 adds the `stopped` status, and the answer stream ends with a `stopped` event.
+- The web unit tests (vitest) run in CI.
+
+### Changed
+- `PUT /api/documents/{id}/board` takes `base`, the version the edit started from. A save built on an older board gets 409 and changes nothing, so a second tab or PC cannot silently overwrite a board.
+- A worker checks in with the server every 0.25 s even while the model thinks, so a Stop reaches it at once. A 409 on a progress post ends the task quietly, without a failure report.
+
+### Security
+- Answers are rendered as plain text, never as HTML: they come from a model that read untrusted documents.
+- Boards and the stop endpoint answer 404 for anyone but the owner, as the other document routes do.
+- Excalidraw's fonts are served by File Mind itself, including the CJK font, so a board never fetches files from the internet.
+- Excalidraw 0.18.1 pulls in vulnerable versions of katex, lodash-es and nanoid. npm overrides pin patched versions, and `npm audit` reports 0 vulnerabilities.
+
+### Reliability
+- Board saves run one at a time and always send the newest scene, so a slow older save never overwrites a newer one or shows Saved too early.
+- A board never reports a conflict with itself: not when a save landed though its reply was lost, and not when you reopen it within a second of leaving.
+- When a board cannot be saved, because of a conflict or an unreachable server, leaving it asks first. Signing out asks too, and a board saves its last edits before sign-out. *Keep my version* saves this tab's board over a newer one.
+- Closing a tab with unsaved board edits asks first.
+
+### Accessibility
+- Sketched borders are decorative (`aria-hidden`), and the controls under them are native. Focus rings are visible, and muted text meets WCAG AA.
+- After asking, focus moves to the answer, so screen readers read it and the 1 to 3 keys work at once.
+- Keyboard hints hide on touch screens, and the draw-in animation is off when the system asks for reduced motion.
+
+### Licenses
+- The licenses of Excalidraw, rough.js, Excalifont and Nunito ship with the web app under `/licenses/`. So do the notices of the other fonts that come with Excalidraw: Virgil, Lilita One, Assistant, Cascadia Code, Xiaolai SC, Liberation Sans and Comic Shanns. The README credits them all.
+
+### Verified
+- End to end on the RTX 3050 PC with one worker (EXTRACT, OCR, EMBED, GENERATE) and qwen3.5:4b:
+  - A 2-page PDF, a Word file and a scanned PNG were all ready in 3.1 s.
+  - Answers were correct and cited their sources, including text OCRed from the scan. The first word came after 19.3 s, with thinking on.
+  - Stop, pressed 4 s into a long answer while the model was still thinking, freed the worker 56 ms later. The next question was answered 12.8 s after it was asked.
+  - Sketch this answer put the note on the right board, and it saved.
+  - Dark mode, and a 390 px wide phone screen, without overflow.
+- Board conflicts, a lost save reply, leaving and signing out with unsaved edits, and the draw-in animation were each checked in the browser.
+
+### Known limitations
+- Stop pressed in the first second, before the server has registered the question, stops only the stream: that answer still lands in history.
+- A board shows the newest saved version after a reload. It is not edited live by two people at once.
+
 ## [0.7.0] - 2026-12-12
 
 ### Added

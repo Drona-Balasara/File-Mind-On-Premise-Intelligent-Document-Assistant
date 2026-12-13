@@ -46,7 +46,7 @@ def _create_query(
         user.id,
         body.question,
         vector,
-        model=model_tags.embedding_model(session),
+        model=settings.embedding_model,
         top_k=settings.answer_sources,
     )
     query = Query(

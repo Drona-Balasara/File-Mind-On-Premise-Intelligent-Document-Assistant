@@ -15,7 +15,7 @@ from pydantic import BaseModel, Field, TypeAdapter, ValidationError
 from sqlalchemy import bindparam, delete, func, select, text, update
 from sqlalchemy.orm import Session
 
-from app import model_tags, queue
+from app import queue
 from app.chunking import chunk_pages
 from app.core.config import get_settings
 from app.models import (
@@ -165,8 +165,6 @@ def _store_embeddings(session: Session, document: Document, task: Task) -> None:
             for chunk_id, vector in zip(ids, result.embeddings, strict=True)
         ],
     )
-    if result.model != model_tags.embedding_model(session):
-        _queue_embeddings(session, document.id, ids)  # an admin changed the model meanwhile
 
 
 def _store_pages(
@@ -220,11 +218,10 @@ def _chunk_and_embed(session: Session, document: Document) -> None:
 
 def _queue_embeddings(session: Session, document_id: uuid.UUID, chunk_ids: list[int]) -> int:
     settings = get_settings()
-    model = model_tags.embedding_model(session)
     size = settings.embed_batch_size
     for start in range(0, len(chunk_ids), size):
         payload = embed_payload(
-            model,
+            settings.embedding_model,
             settings.embed_document_prefix,
             chunk_ids=chunk_ids[start : start + size],
         )
@@ -250,7 +247,7 @@ def queue_missing_embeddings(session: Session) -> int:
             ORDER BY c.document_id, c.id
             """
         ),
-        {"model": model_tags.embedding_model(session)},
+        {"model": get_settings().embedding_model},
     ).all()
     by_document: dict[uuid.UUID, list[int]] = {}
     for document_id, chunk_id in rows:

@@ -1,11 +1,10 @@
-"""Admins choose the embedding and chat model; tasks go only to workers that have it."""
+"""Admins choose the chat model; tasks go only to workers that have the model they need."""
 
 import pytest
 from sqlalchemy import select
 
 from app import queue
-from app.core.security import new_token
-from app.models import AuditLog, Capability, Chunk, Document, Role, Task, TaskStatus
+from app.models import AuditLog, Capability, Role, TaskStatus
 
 MODELS = "/api/admin/models"
 CLAIM = "/api/worker/tasks/claim"
@@ -40,6 +39,8 @@ def test_defaults_and_validation(client, admin, make_user, login):
         {"capability": "GENERATE", "tag": None, "default_tag": None},
     ]
     assert set_model(client, admin, "OCR", "x").status_code == 404
+    # The embedding model is FILEMIND_EMBEDDING_MODEL: changing it re-embeds everything.
+    assert set_model(client, admin, "EMBED", "other-embed").status_code == 404
     for bad in ("", "-rm", "a b", "x;y", "a" * 201):
         assert set_model(client, admin, "GENERATE", bad).status_code == 422, bad
     assert set_model(client, admin, "GENERATE", "hf.co/org/repo:Q4_K_M").status_code == 200
@@ -102,49 +103,3 @@ def test_questions_need_a_worker_with_the_chosen_model(client, admin, worker, ma
     worker("big-pc", ["GENERATE"], ["big:70b", "qwen3.5:4b"])
     r = client.post("/api/queries", json={"question": "hi?"}, headers=ana)
     assert r.status_code == 200
-
-
-def test_a_new_embedding_model_re_embeds_every_document(client, db, admin, make_user):
-    owner = make_user("ana@corp.lan")
-    doc = Document(
-        owner_id=owner.id,
-        filename="a.pdf",
-        kind="pdf",
-        file_sha256=new_token()[1],
-        size_bytes=1,
-        status="ready",
-    )
-    db.add(doc)
-    db.flush()
-    chunks = [
-        Chunk(document_id=doc.id, chunk_index=i, page_start=1, page_end=1, text=f"t{i}")
-        for i in range(3)
-    ]
-    db.add_all(chunks)
-    db.flush()
-    ids = [c.id for c in chunks]
-    # Chunk 0 is being embedded with the old model right now.
-    in_flight = queue.enqueue(
-        db,
-        Capability.EMBED,
-        {"model": "nomic-embed-text", "prefix": "", "chunk_ids": ids[:1]},
-        document_id=doc.id,
-    )
-    in_flight.status = TaskStatus.RUNNING
-    db.commit()
-
-    assert set_model(client, admin, "EMBED", "other-embed").status_code == 200
-    db.expire_all()
-    [embed] = db.scalars(select(Task).where(Task.status == TaskStatus.QUEUED)).all()
-    assert embed.payload["model"] == "other-embed"
-    assert embed.payload["chunk_ids"] == ids[1:]  # chunk 0 is in the running task
-
-    # The old model's vector lands after the change: chunk 0 is queued again.
-    queue.complete(db, in_flight, {"model": "nomic-embed-text", "embeddings": [[0.1] * 768]})
-    db.commit()
-    again = db.scalars(
-        select(Task).where(Task.status == TaskStatus.QUEUED, Task.id != embed.id)
-    ).one()
-    assert (again.payload["model"], again.payload["chunk_ids"]) == ("other-embed", ids[:1])
-    [entry] = db.scalars(select(AuditLog).where(AuditLog.action == "model.set")).all()
-    assert entry.detail == {"from": None, "to": "other-embed", "embed_tasks": 1}

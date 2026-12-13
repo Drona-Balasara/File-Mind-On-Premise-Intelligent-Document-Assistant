@@ -289,26 +289,30 @@ def _model_setting(session: Session, capability: Capability) -> ModelSetting:
     return ModelSetting(
         capability=capability,
         tag=model_tags.chosen(session, capability),
-        default_tag=model_tags.default(capability),
     )
 
 
 @router.get("/models")
-def list_models(session: SessionDep) -> list[ModelSetting]:
-    return [_model_setting(session, c) for c in model_tags.CONFIGURABLE]
+def list_models(session: SessionDep, settings: SettingsDep) -> list[ModelSetting]:
+    """The embedding model, from the server's .env and shown only, then the chat model."""
+    embed = ModelSetting(capability=Capability.EMBED, default_tag=settings.embedding_model)
+    return [embed, *(_model_setting(session, c) for c in model_tags.CONFIGURABLE)]
 
 
 @router.put("/models/{capability}")
 def set_model(
     capability: Capability, body: ModelIn, request: Request, admin: AdminUser, session: SessionDep
 ) -> ModelSetting:
-    """Choose the model for EMBED or GENERATE, or go back to the default with null.
+    """Make every worker answer with one chat model, or with its own again (null).
 
-    Queued tasks switch to the new model, so none waits for a model no worker has. A new
-    embedding model re-embeds every document; until then search finds them by keywords.
+    Queued answers switch to the new model.
     """
     if capability not in model_tags.CONFIGURABLE:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Only EMBED and GENERATE have a model")
+        raise HTTPException(
+            status.HTTP_404_NOT_FOUND,
+            "Only the chat model is chosen here. The embedding model is FILEMIND_EMBEDDING_MODEL"
+            " in the server's .env.",
+        )
     old = model_tags.chosen(session, capability)
     if body.tag == old:
         return _model_setting(session, capability)
@@ -321,10 +325,9 @@ def set_model(
             .values(capability=capability, **values)
             .on_conflict_do_update(index_elements=[ModelConfig.capability], set_=values)
         )
-    new = model_tags.embedding_model(session) if capability == Capability.EMBED else body.tag
     payload = (
-        Task.payload.op("||")(func.jsonb_build_object("model", new))
-        if new
+        Task.payload.op("||")(func.jsonb_build_object("model", body.tag))
+        if body.tag
         else Task.payload.op("-")(literal("model", Text))
     )
     session.execute(
@@ -332,11 +335,13 @@ def set_model(
         .where(Task.type == capability, Task.status == TaskStatus.QUEUED)
         .values(payload=payload)
     )
-    detail: dict[str, object] = {"from": old, "to": body.tag}
-    if capability == Capability.EMBED:
-        detail["embed_tasks"] = pipeline.queue_missing_embeddings(session)
     record(
-        session, "model.set", request=request, actor_id=admin.id, target=capability, detail=detail
+        session,
+        "model.set",
+        request=request,
+        actor_id=admin.id,
+        target=capability,
+        detail={"from": old, "to": body.tag},
     )
     session.commit()
     return _model_setting(session, capability)

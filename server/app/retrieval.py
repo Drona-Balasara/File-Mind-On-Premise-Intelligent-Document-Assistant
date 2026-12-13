@@ -13,7 +13,7 @@ from pydantic import ValidationError
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from app import model_tags, queue
+from app import queue
 from app.core.config import Settings
 from app.models import Capability, Task, TaskStatus
 from app.pipeline import EmbedResult, embed_payload
@@ -41,7 +41,7 @@ def embed_query(session: Session, settings: Settings, query: str) -> list[float]
     The question text is removed from the task afterwards, so admins cannot read it there.
     """
     lease = timedelta(seconds=settings.task_lease_seconds)
-    model = model_tags.embedding_model(session)
+    model = settings.embedding_model
     if not queue.worker_online(session, Capability.EMBED, lease, model):
         return None  # don't make the user wait for a worker that isn't there
     payload = embed_payload(model, settings.embed_query_prefix, texts=[query])

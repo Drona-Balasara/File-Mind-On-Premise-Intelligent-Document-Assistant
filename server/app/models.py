@@ -284,9 +284,7 @@ class ModelConfig(Base):
 
     __tablename__ = "model_config"
     __table_args__ = (
-        CheckConstraint(
-            "capability IN ('EMBED', 'GENERATE')", name="model_config_capability_check"
-        ),
+        CheckConstraint("capability IN ('GENERATE')", name="model_config_capability_check"),
     )
 
     capability: Mapped[str] = mapped_column(Text, primary_key=True)

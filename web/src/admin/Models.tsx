@@ -1,6 +1,5 @@
 import { type FormEvent, useState } from 'react'
 import { admin, type ModelSetting, type Worker } from '../api'
-import { Confirm } from '../ui/Confirm'
 import { Button, Field, Island } from '../ui/sketch'
 import { usePoll } from './usePoll'
 import './admin.css'
@@ -17,11 +16,14 @@ const ABOUT = {
     title: 'Embedding model',
     what: 'Turns document passages and questions into vectors for search. Every worker must use the same one.',
     fallback: (s: ModelSetting) => `${s.default_tag}, from the server's settings`,
+    // Changing it re-embeds every document, so it is a settings change and a restart, not a click.
+    readOnly: true,
   },
   GENERATE: {
     title: 'Chat model',
     what: 'Writes the answers. By default each worker uses the model in its own settings, so a stronger GPU can run a bigger one.',
     fallback: () => "each worker's own model",
+    readOnly: false,
   },
 } as const
 
@@ -36,7 +38,6 @@ function ModelCard({ s, workers, onSaved }: { s: ModelSetting; workers: Worker[]
   const about = ABOUT[s.capability]
   const [tag, setTag] = useState('')
   const [failure, setFailure] = useState('')
-  const [asking, setAsking] = useState<string | null | undefined>(undefined) // undefined: not asking
   const current = s.tag ?? s.default_tag
   const typed = tag.trim()
   const preview = typed ? whoHas(workers, s, typed) : null
@@ -45,7 +46,6 @@ function ModelCard({ s, workers, onSaved }: { s: ModelSetting; workers: Worker[]
     .sort()
 
   const save = async (next: string | null) => {
-    setAsking(undefined)
     setFailure('')
     try {
       await admin.setModel(s.capability, next)
@@ -56,12 +56,9 @@ function ModelCard({ s, workers, onSaved }: { s: ModelSetting; workers: Worker[]
     }
   }
 
-  // A new embedding model re-embeds every document: ask first.
-  const choose = (next: string | null) => (s.capability === 'EMBED' ? setAsking(next) : save(next))
-
   const submit = (e: FormEvent) => {
     e.preventDefault()
-    if (typed && typed !== s.tag) choose(typed)
+    if (typed && typed !== s.tag) save(typed)
   }
 
   const now = current ? whoHas(workers, s, current) : null
@@ -78,32 +75,39 @@ function ModelCard({ s, workers, onSaved }: { s: ModelSetting; workers: Worker[]
           <code>ollama pull {current}</code>.
         </p>
       )}
-      <form className="row" onSubmit={submit}>
-        <Field
-          seed={`model-tag-${s.capability}`}
-          label="Use this model"
-          placeholder="e.g. qwen3.5:4b"
-          list={`known-models-${s.capability}`}
-          value={tag}
-          onChange={(e) => setTag(e.target.value)}
-          pattern="[A-Za-z0-9][A-Za-z0-9._:/\-]*"
-          title="An Ollama model tag, such as qwen3.5:4b"
-          maxLength={200}
-        />
-        <datalist id={`known-models-${s.capability}`}>
-          {known.map((n) => (
-            <option key={n} value={n} />
-          ))}
-        </datalist>
-        <Button seed={`model-save-${s.capability}`} variant="primary" type="submit" disabled={!typed || typed === s.tag}>
-          Save
-        </Button>
-        {s.tag && (
-          <Button seed={`model-default-${s.capability}`} variant="quiet" onClick={() => choose(null)}>
-            Back to the default
+      {about.readOnly ? (
+        <p className="muted">
+          To change it, set <code>FILEMIND_EMBEDDING_MODEL</code> in the server's <code>.env</code> and restart the
+          server. Every document is then embedded again; until that is done, search finds them by their words only.
+        </p>
+      ) : (
+        <form className="row" onSubmit={submit}>
+          <Field
+            seed={`model-tag-${s.capability}`}
+            label="Use this model"
+            placeholder="e.g. qwen3.5:4b"
+            list={`known-models-${s.capability}`}
+            value={tag}
+            onChange={(e) => setTag(e.target.value)}
+            pattern="[A-Za-z0-9][A-Za-z0-9._:/\-]*"
+            title="An Ollama model tag, such as qwen3.5:4b"
+            maxLength={200}
+          />
+          <datalist id={`known-models-${s.capability}`}>
+            {known.map((n) => (
+              <option key={n} value={n} />
+            ))}
+          </datalist>
+          <Button seed={`model-save-${s.capability}`} variant="primary" type="submit" disabled={!typed || typed === s.tag}>
+            Save
           </Button>
-        )}
-      </form>
+          {s.tag && (
+            <Button seed={`model-default-${s.capability}`} variant="quiet" onClick={() => save(null)}>
+              Back to the default
+            </Button>
+          )}
+        </form>
+      )}
       {preview && typed !== s.tag && (
         <p className="muted" role="status">
           {preview.has.length === 0
@@ -116,21 +120,6 @@ function ModelCard({ s, workers, onSaved }: { s: ModelSetting; workers: Worker[]
           {failure}
         </p>
       )}
-      {s.capability === 'EMBED' && (
-        <Confirm
-          open={asking !== undefined}
-          title={`Use ${asking ?? s.default_tag} for embeddings?`}
-          confirmLabel="Change and re-embed"
-          onConfirm={() => asking !== undefined && save(asking)}
-          onCancel={() => setAsking(undefined)}
-        >
-          <p>
-            Every document is embedded again with the new model. Until that is done, search finds those documents by
-            their words only.
-          </p>
-          <p>The model must output vectors of 768 numbers, as nomic-embed-text does, or every embedding fails.</p>
-        </Confirm>
-      )}
     </Island>
   )
 }
@@ -142,7 +131,7 @@ export function Models() {
       <Island seed="models-island">
         <h1>Models</h1>
         <p className="muted">
-          The models the workers run in Ollama. A task that names a model goes only to a worker that has it.
+          The models the workers run in Ollama. A worker gets a task only when it has the model the task needs.
         </p>
         {error && (
           <p role="alert" className="error">

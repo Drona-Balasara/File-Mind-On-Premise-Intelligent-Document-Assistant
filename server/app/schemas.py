@@ -109,9 +109,9 @@ class StatsOut(BaseModel):
 
 class ModelSetting(BaseModel):
     capability: Capability
-    tag: str | None  # the admin's choice; None: the default
+    tag: str | None = None  # the admin's choice; None: the default. EMBED: always None.
     # EMBED: FILEMIND_EMBEDDING_MODEL. GENERATE: None, each worker answers with its own model.
-    default_tag: str | None
+    default_tag: str | None = None
 
 
 class ModelIn(BaseModel):

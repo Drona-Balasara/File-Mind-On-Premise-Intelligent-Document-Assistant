@@ -3,6 +3,7 @@ import { Link } from 'react-router'
 import { type Doc, deleteDocument, listDocuments, uploadDocument } from '../api'
 import { Confirm } from '../ui/Confirm'
 import { Button, Island, Sketch } from '../ui/sketch'
+import { SummaryPanel } from './Summary'
 import './documents.css'
 
 type Upload = { key: string; name: string; progress: number; error?: string }
@@ -23,6 +24,7 @@ export function Documents() {
   const [error, setError] = useState('')
   const [uploads, setUploads] = useState<Upload[]>([])
   const [deleting, setDeleting] = useState<Doc | null>(null) // asking to confirm
+  const [summaryOf, setSummaryOf] = useState<string | null>(null) // the document whose summary is open
   const [dragging, setDragging] = useState(false)
   const picker = useRef<HTMLInputElement>(null)
 
@@ -165,6 +167,18 @@ export function Documents() {
                   {d.status === 'failed' && d.error && <span className="doc-error">{d.error}</span>}
                 </div>
                 <span className={`pill pill-${d.status}`}>{STATUS_LABEL[d.status]}</span>
+                {d.status === 'ready' && (
+                  <Button
+                    seed={`summary-${d.id}`}
+                    variant="quiet"
+                    aria-label={`Summary of ${d.filename}`}
+                    aria-expanded={summaryOf === d.id}
+                    aria-controls={`summary-${d.id}`}
+                    onClick={() => setSummaryOf(summaryOf === d.id ? null : d.id)}
+                  >
+                    Summary
+                  </Button>
+                )}
                 <Link className="doc-board hand" to={`/app/documents/${d.id}/board`} aria-label={`Board for ${d.filename}`}>
                   Board
                 </Link>
@@ -176,6 +190,7 @@ export function Documents() {
                 >
                   Delete
                 </Button>
+                {summaryOf === d.id && <SummaryPanel id={`summary-${d.id}`} docId={d.id} />}
               </li>
             ))}
           </ul>

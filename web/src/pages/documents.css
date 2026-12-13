@@ -31,6 +31,7 @@
 .uploads li,
 .doc-list li {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-3);
   padding: var(--space-2) 0;
@@ -89,4 +90,48 @@
 
 .doc-board {
   font-size: 1.05rem;
+}
+
+/* A summary opens under its document, across the whole row. */
+.summary {
+  flex-basis: 100%;
+  display: grid;
+  justify-items: start;
+  gap: var(--space-2);
+  padding-bottom: var(--space-2);
+}
+
+.summary p {
+  margin: 0;
+}
+
+.summary-text {
+  max-width: 70ch;
+  white-space: pre-wrap;
+}
+
+.summary-meta {
+  font-size: 0.9rem;
+}
+
+.summary-progress {
+  font-size: 1.1rem;
+}
+
+/* One wobbly box per part; a done part is filled in, as if ticked off by hand. */
+.summary-parts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.summary-parts span {
+  width: 18px;
+  height: 18px;
+  border: 2px solid var(--ink);
+  border-radius: 3px 6px 4px 7px / 7px 4px 6px 3px;
+}
+
+.summary-parts .is-done {
+  background: var(--primary);
 }

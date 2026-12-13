@@ -141,6 +141,21 @@ export const listQueries = () => json<Query[]>('/api/queries')
 export const stopQuery = (id: string) => json<void>(`/api/queries/${id}/stop`, { method: 'POST' })
 export const getDocument = (id: string) => json<Doc>(`/api/documents/${id}`)
 
+/** A document's summary: parts summarized side by side on the workers, then combined. */
+export type Summary = {
+  status: 'pending' | 'done' | 'failed'
+  summary: string | null
+  error: string | null
+  model: string | null
+  parts: number
+  parts_done: number
+  workers: number
+  created_at: string
+  finished_at: string | null
+}
+export const getSummary = (id: string) => json<Summary>(`/api/documents/${id}/summary`)
+export const startSummary = (id: string) => json<Summary>(`/api/documents/${id}/summary`, { method: 'POST' })
+
 /** Excalidraw elements; the server stores them as given, for the board's owner only. */
 export type Board = { elements: readonly object[]; updated_at: string | null }
 export const getBoard = (id: string) => json<Board>(`/api/documents/${id}/board`)

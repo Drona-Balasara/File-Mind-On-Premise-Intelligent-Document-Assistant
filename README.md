@@ -22,6 +22,8 @@ On-premise, AI-powered document assistant. Employees upload documents and ask qu
 - **Workers** (`worker/`) all run the same code. Each one advertises its capabilities (`EXTRACT`, `OCR`, `EMBED`, `GENERATE`, `SUMMARIZE`), claims matching tasks, and reports results. If a worker dies mid-task, the task is re-queued and finishes on another worker.
 - **Web** (`web/`) is a single React app with two areas: `/app` for employees and `/admin` for administrators. The design is hand-drawn and Excalidraw-style.
 
+Drawn out, with how a document, a question and a summary flow: [docs/architecture](docs/architecture/README.md).
+
 ## What works today
 
 | Area | What you can do | Since |

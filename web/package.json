@@ -11,7 +11,8 @@
     "lint": "oxlint",
     "preview": "vite preview",
     "test": "vitest run",
-    "e2e": "playwright test"
+    "e2e": "playwright test",
+    "diagrams": "node scripts/copy-excalidraw-fonts.mjs && node scripts/export-diagrams.mjs"
   },
   "dependencies": {
     "@excalidraw/excalidraw": "^0.18.1",

@@ -120,3 +120,4 @@ jobs:
       - run: docker compose -f deploy/compose.yaml build
         env:
           POSTGRES_PASSWORD: ci-only # compose checks it is set; nothing runs
+      - run: sh scripts/test-backup.sh # backups while documents are uploaded

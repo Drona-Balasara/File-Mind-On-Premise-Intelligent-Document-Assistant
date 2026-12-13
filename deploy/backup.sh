@@ -19,8 +19,10 @@ backup)
     # The database first. Files are only added, or deleted with their document, so the files
     # copied next hold every file the dump names, except a document's deleted meanwhile.
     pg_dump --format=custom --file="$dir/db.dump"
-    tar -czf "$dir/files.tar.gz" -C /data/files .
-    tar -czf "$dir/caddy.tar.gz" -C /data/caddy .
+    # tar exits 1 when files change or go while it reads them, as uploads and deletes do on a
+    # server in use. The archive is still whole. 2 is a real error, such as a full disk.
+    tar -czf "$dir/files.tar.gz" -C /data/files . || [ $? -eq 1 ]
+    tar -czf "$dir/caddy.tar.gz" -C /data/caddy . || [ $? -eq 1 ]
     mv "$dir" "/backups/$name"
     echo "Backed up to deploy/backups/$name"
     ;;

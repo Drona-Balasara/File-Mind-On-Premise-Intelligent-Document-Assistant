@@ -16,7 +16,7 @@ This writes a folder such as `deploy/backups/filemind-20261213-170000`, which ho
 | `files.tar.gz` | The uploaded files |
 | `caddy.tar.gz` | Caddy's certificate authority. Restored with the rest, browsers and workers need no new certificate |
 
-The server keeps running while it backs up. A backup holds every document and every password hash: copy it off the server, to a place as safe as the server itself. File Mind never deletes old backups: delete them by hand.
+The server keeps running while it backs up. Documents uploaded meanwhile can make tar warn that files changed or were removed as it read them; the backup is still complete. A backup holds every document and every password hash: copy it off the server, to a place as safe as the server itself. File Mind never deletes old backups: delete them by hand.
 
 **Back up every night**, at 2:00 here:
 

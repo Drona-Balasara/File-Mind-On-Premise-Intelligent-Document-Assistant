@@ -138,8 +138,18 @@ def test_a_failed_part_fails_the_summary_until_an_admin_retries_it(client, db, a
     r = client.get(f"/api/worker/tasks/{second['id']}/prompt", headers=gpu)
     assert r.status_code == 410
 
+    body = {"error": r.json()["detail"], "retryable": False}  # what the worker does on 410
+    client.post(f"/api/worker/tasks/{second['id']}/fail", json=body, headers=gpu)
+
     assert client.post(f"/api/admin/tasks/{first['id']}/retry", headers=admin).status_code == 200
     assert client.get(url(doc), headers=headers).json()["status"] == "pending"
+    # The part that was refused its prompt runs again too, so the summary can finish.
+    again = [claim(client, gpu), claim(client, gpu)]
+    assert {t["payload"]["part"] for t in again} == {0, 1}
+    for task in again:
+        finish(client, gpu, task, f"Part {task['payload']['part']}.")
+    finish(client, gpu, claim(client, gpu), "The whole report.")
+    assert client.get(url(doc), headers=headers).json()["summary"] == "The whole report."
 
 
 def test_who_can_summarize_what(client, db, ana, worker, make_user, login):

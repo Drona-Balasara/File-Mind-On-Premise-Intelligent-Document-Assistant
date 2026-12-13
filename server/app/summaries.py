@@ -142,15 +142,32 @@ def _pages(pages: list[int]) -> str:
 
 
 def reopen(session: Session, task: Task) -> None:
-    """An admin retried a dead SUMMARIZE task: let its summary go on from where it stopped."""
+    """An admin retried a dead SUMMARIZE task: let its summary go on from where it stopped.
+
+    Sibling parts that ended while the summary was failed run again too: they were refused
+    their prompt or their text was dropped, and their level could never be complete.
+    """
     if task.type != Capability.SUMMARIZE:
         return
     summary_id = task.payload.get("summary_id")
+    ended = session.scalars(  # task rows are locked before the summary, as everywhere
+        select(Task)
+        .where(
+            Task.type == Capability.SUMMARIZE,
+            Task.status.in_([TaskStatus.DONE, TaskStatus.DEAD]),
+            Task.payload["summary_id"].astext == summary_id,
+        )
+        .with_for_update()
+    ).all()
     summary = session.get(Summary, uuid.UUID(summary_id), with_for_update=True)
-    if summary is not None and summary.status == SummaryStatus.FAILED:
-        summary.status = SummaryStatus.PENDING
-        summary.error = None
-        summary.finished_at = None
+    if summary is None or summary.status != SummaryStatus.FAILED:
+        return
+    summary.status = SummaryStatus.PENDING
+    summary.error = None
+    summary.finished_at = None
+    for sibling in ended:
+        if summary.parts[sibling.payload["part"]]["text"] is None:
+            queue.retry_dead(sibling)
 
 
 @queue.on_finish

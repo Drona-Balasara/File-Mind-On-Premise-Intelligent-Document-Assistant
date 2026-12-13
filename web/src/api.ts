@@ -200,3 +200,92 @@ export async function ask(
     for (const e of parser.push(value)) onEvent({ event: e.event, data: JSON.parse(e.data) } as AskEvent)
   }
 }
+
+// --- Admin: the server answers 403 to anyone else -----------------------------------------
+
+export type Capability = 'EXTRACT' | 'OCR' | 'EMBED' | 'GENERATE' | 'SUMMARIZE'
+export type WorkerState = 'active' | 'draining' | 'disabled'
+export type Gpu = { name: string; vram_total_mb: number; vram_free_mb: number; util_percent: number }
+/** Free-form: each worker reports what its OS and drivers can tell. */
+export type WorkerMetrics = {
+  cpu_percent?: number
+  cpu_count?: number
+  ram_total_mb?: number
+  ram_available_mb?: number
+  gpus?: Gpu[]
+  os?: string
+  worker_version?: string
+  models?: string[]
+}
+export type RunningTask = { id: number; type: Capability; started_at: string | null }
+export type Worker = {
+  id: string
+  name: string
+  capabilities: Capability[]
+  state: WorkerState
+  last_heartbeat: string | null
+  metrics: WorkerMetrics
+  created_at: string
+  online: boolean
+  running: RunningTask[]
+}
+/** The token is shown once: the server keeps only its hash. */
+export type WorkerToken = { worker: { id: string; name: string }; token: string }
+export type TaskStatus = 'queued' | 'running' | 'done' | 'dead'
+export type Task = {
+  id: number
+  type: Capability
+  status: TaskStatus
+  priority: number
+  error: string | null
+  worker_id: string | null
+  attempts: number
+  max_attempts: number
+  created_at: string
+  started_at: string | null
+  finished_at: string | null
+}
+export type AuditEntry = {
+  id: number
+  at: string
+  actor_id: string | null
+  actor_email: string | null
+  action: string
+  target: string | null
+  ip: string | null
+  detail: Record<string, unknown>
+}
+export type FinishedCount = { done: number; dead: number }
+export type Stats = {
+  workers_online: number
+  workers_total: number
+  documents: number
+  questions_24h: number
+  queue: { type: Capability; queued: number; running: number; dead: number }[]
+  /** The last 24 hours, oldest first: the last entry is the last 60 minutes. */
+  throughput: FinishedCount[]
+  per_worker: (FinishedCount & { name: string })[]
+}
+export type ModelSetting = { capability: 'EMBED' | 'GENERATE'; tag: string | null; default_tag: string | null }
+export type Account = User & { is_active: boolean; created_at: string }
+export type AccountChange = { role?: Role; is_active?: boolean; password?: string }
+
+export const admin = {
+  stats: () => json<Stats>('/api/admin/stats'),
+  workers: () => json<Worker[]>('/api/admin/workers'),
+  addWorker: (name: string) => json<WorkerToken>('/api/admin/workers', { method: 'POST', ...jsonBody({ name }) }),
+  setWorkerState: (id: string, state: WorkerState) =>
+    json<void>(`/api/admin/workers/${id}`, { method: 'PATCH', ...jsonBody({ state }) }),
+  newToken: (id: string) => json<WorkerToken>(`/api/admin/workers/${id}/token`, { method: 'POST' }),
+  tasks: (status: TaskStatus, limit: number) => json<Task[]>(`/api/admin/tasks?status=${status}&limit=${limit}`),
+  retryTask: (id: number) => json<Task>(`/api/admin/tasks/${id}/retry`, { method: 'POST' }),
+  users: () => json<Account[]>('/api/admin/users'),
+  addUser: (email: string, password: string, role: Role) =>
+    json<Account>('/api/admin/users', { method: 'POST', ...jsonBody({ email, password, role }) }),
+  updateUser: (id: string, change: AccountChange) =>
+    json<Account>(`/api/admin/users/${id}`, { method: 'PATCH', ...jsonBody(change) }),
+  models: () => json<ModelSetting[]>('/api/admin/models'),
+  setModel: (capability: ModelSetting['capability'], tag: string | null) =>
+    json<ModelSetting>(`/api/admin/models/${capability}`, { method: 'PUT', ...jsonBody({ tag }) }),
+  audit: (filters: URLSearchParams) => json<AuditEntry[]>(`/api/admin/audit?${filters}`),
+}

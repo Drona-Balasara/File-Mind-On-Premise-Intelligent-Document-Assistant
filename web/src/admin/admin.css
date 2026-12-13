@@ -1,0 +1,396 @@
+/* The admin area: the same whiteboard, with the cluster's state written and drawn on it. */
+
+.admin-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-4);
+}
+
+.admin-head h1 {
+  margin: 0;
+}
+
+.updated {
+  font-size: 0.9rem;
+}
+
+/* The dashboard leads with a hand-written sentence, not a row of number tiles. */
+.headline {
+  font-family: var(--font-hand);
+  font-size: clamp(1.4rem, 2.6vw, 2rem);
+  line-height: 1.35;
+  margin: var(--space-2) 0 var(--space-1);
+  max-width: 40ch;
+}
+
+.headline mark {
+  background: none;
+  color: inherit;
+  padding: 0 0.1em;
+  /* A marker stroke under the number, like underlining on a whiteboard. */
+  box-shadow: inset 0 -0.38em 0 var(--mark, var(--primary-pale));
+}
+
+.headline .mark-bad {
+  --mark: var(--bad);
+}
+
+.headline .mark-busy {
+  --mark: var(--busy);
+}
+
+.chart-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr));
+  gap: var(--space-4);
+}
+
+.chart-wide {
+  grid-column: 1 / -1;
+}
+
+.chart {
+  display: block;
+  width: 100%;
+  height: auto;
+  color: var(--ink);
+  font-family: var(--font-hand);
+}
+
+.chart text {
+  fill: var(--muted);
+  font-size: 15px;
+}
+
+.chart .axis {
+  color: var(--muted);
+}
+
+.chart .annotation {
+  color: var(--primary);
+}
+
+.chart .annotation-text {
+  fill: var(--primary);
+  font-size: 17px;
+}
+
+.series-done,
+.series-queued {
+  color: var(--primary);
+}
+
+.series-running {
+  color: var(--busy-ink);
+}
+
+.series-dead {
+  color: var(--bad-ink);
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+  margin: var(--space-2) 0 0;
+  padding: 0;
+  list-style: none;
+  font-family: var(--font-hand);
+  color: var(--muted);
+}
+
+.legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.swatch {
+  display: inline-block;
+  width: 1.4rem;
+  height: 0.9rem;
+  border: 1.5px solid currentColor;
+  border-radius: 2px;
+}
+
+.swatch-hachure {
+  background: repeating-linear-gradient(-45deg, currentColor 0 1.5px, transparent 1.5px 5px);
+}
+
+.swatch-solid {
+  background: currentColor;
+}
+
+.swatch-cross-hatch {
+  background:
+    repeating-linear-gradient(-45deg, currentColor 0 1.5px, transparent 1.5px 5px),
+    repeating-linear-gradient(45deg, currentColor 0 1.5px, transparent 1.5px 5px);
+}
+
+.swatch-line,
+.swatch-dashed {
+  height: 0;
+  border-width: 2px 0 0;
+}
+
+.swatch-dashed {
+  border-top-style: dashed;
+}
+
+.chart-numbers {
+  margin-top: var(--space-2);
+}
+
+.chart-numbers summary {
+  cursor: pointer;
+  color: var(--primary);
+  width: fit-content;
+}
+
+/* Plain tables for long lists: readable text, sketched only at the frame. */
+.admin-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.95rem;
+}
+
+.chart-numbers table {
+  margin-top: var(--space-2);
+  border-collapse: collapse;
+}
+
+.admin-table th,
+.admin-table td,
+.chart-numbers th,
+.chart-numbers td {
+  text-align: left;
+  vertical-align: top;
+  padding: var(--space-2) var(--space-3) var(--space-2) 0;
+  border-bottom: 1px dashed var(--grid-dot);
+}
+
+.admin-table thead th,
+.chart-numbers thead th {
+  font-family: var(--font-hand);
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.chart-numbers td {
+  text-align: right;
+}
+
+/* Status pills, in the whiteboard's pastels. */
+.state {
+  display: inline-block;
+  padding: 0 var(--space-2);
+  border-radius: 999px;
+  font-family: var(--font-hand);
+  white-space: nowrap;
+  color: var(--ink);
+}
+
+.state-online {
+  background: var(--ok);
+}
+
+.state-busy {
+  background: var(--busy);
+}
+
+.state-draining {
+  background: var(--primary-pale);
+}
+
+.state-disabled {
+  background: var(--off);
+}
+
+.state-offline {
+  background: var(--bad);
+}
+
+/* Workers */
+.worker-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 22rem), 1fr));
+  gap: var(--space-4);
+}
+
+.worker-card h2 {
+  margin: 0;
+  font-size: 1.4rem;
+  overflow-wrap: anywhere;
+}
+
+.worker-facts {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: var(--space-1) var(--space-3);
+  margin: var(--space-3) 0;
+}
+
+.worker-facts dt {
+  font-family: var(--font-hand);
+  color: var(--muted);
+}
+
+.worker-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.tags li {
+  padding: 0 var(--space-2);
+  border: 1px solid var(--grid-dot);
+  border-radius: 4px;
+  font-size: 0.85rem;
+}
+
+.token-box {
+  display: block;
+  width: 100%;
+  margin: var(--space-2) 0;
+  padding: var(--space-2);
+  font-family: ui-monospace, 'Cascadia Code', monospace;
+  font-size: 0.9rem;
+  background: var(--primary-pale);
+  border: 0;
+  border-radius: 6px;
+}
+
+/* Tasks: a board of sticky notes, one column per state. */
+.task-board {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: var(--space-4);
+  align-items: start;
+}
+
+.task-column h2 {
+  font-size: 1.3rem;
+}
+
+.task-notes {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.task-note {
+  padding: var(--space-2) var(--space-3);
+  border-radius: 2px;
+  color: var(--ink);
+  font-size: 0.9rem;
+  box-shadow: 1px 2px 0 color-mix(in srgb, var(--ink) 18%, transparent);
+  /* Stuck on by hand: each note sits a little crooked, set by its id. */
+  rotate: var(--tilt, 0deg);
+}
+
+.task-note-queued {
+  background: var(--primary-pale);
+}
+
+.task-note-running {
+  background: var(--busy);
+}
+
+.task-note-done {
+  background: var(--ok);
+}
+
+.task-note-dead {
+  background: var(--bad);
+}
+
+.task-note .hand {
+  font-size: 1.1rem;
+}
+
+.task-note p {
+  margin: 0;
+}
+
+.task-error {
+  overflow-wrap: anywhere;
+}
+
+.task-note .btn {
+  margin-top: var(--space-2);
+}
+
+/* Audit */
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: var(--space-3) var(--space-4);
+}
+
+.select-field {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.select-field select,
+.select-field input {
+  min-height: 2.4rem;
+  padding: var(--space-1) var(--space-2);
+  border: 1.5px solid var(--ink);
+  border-radius: 6px;
+  background: var(--island);
+  font-family: var(--font-text);
+}
+
+.audit-detail {
+  font-family: ui-monospace, 'Cascadia Code', monospace;
+  font-size: 0.8rem;
+  overflow-wrap: anywhere;
+  color: var(--muted);
+}
+
+.table-scroll {
+  overflow-x: auto;
+}
+
+/* Models */
+.model-now {
+  font-family: var(--font-hand);
+  font-size: 1.5rem;
+  margin: 0 0 var(--space-2);
+}
+
+.warning {
+  padding: var(--space-2) var(--space-3);
+  border-left: 4px solid var(--busy-ink);
+  background: color-mix(in srgb, var(--busy) 45%, transparent);
+}
+
+/* Cluster map */
+.cluster {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  height: calc(100vh - 7.5rem);
+  min-height: 30rem;
+}
+
+.cluster-canvas {
+  flex: 1;
+  border: 2px solid var(--ink);
+  border-radius: 8px;
+  overflow: hidden;
+}

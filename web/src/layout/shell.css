@@ -103,6 +103,11 @@
   color: var(--ink);
 }
 
+.area-switch {
+  white-space: nowrap;
+  font-size: 1.05rem;
+}
+
 .tool kbd {
   font-family: var(--font-text);
   font-size: 0.7rem;
@@ -151,6 +156,19 @@
 @media (hover: none) {
   .tool kbd {
     display: none;
+  }
+}
+
+/* Seven admin tools: below this width they show their icon and key only. Their name stays
+   the link's accessible name. */
+@media (max-width: 1280px) {
+  .toolbar-admin .tool span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 }
 

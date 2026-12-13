@@ -1,7 +1,9 @@
 import { lazy, Suspense, useEffect, useRef } from 'react'
 import { createBrowserRouter, createRoutesFromElements, Navigate, Route, RouterProvider } from 'react-router'
+import { Dashboard } from './admin/Dashboard'
 import { AuthProvider, useAuth } from './auth'
 import { Shell } from './layout/Shell'
+import { ADMIN_TOOLS, APP_TOOLS } from './layout/tools'
 import { Ask } from './pages/Ask'
 import { Documents } from './pages/Documents'
 import { History } from './pages/History'
@@ -12,7 +14,16 @@ const Board = lazy(() => import('./pages/Board'))
 function RequireUser() {
   const { user } = useAuth()
   if (user === undefined) return <p className="loading hand">Opening your whiteboard…</p>
-  return user ? <Shell /> : <Navigate to="/login" replace />
+  return user ? <Shell tools={APP_TOOLS} area="app" /> : <Navigate to="/login" replace />
+}
+
+/** Hides the admin pages from employees. The server enforces the role on every admin call. */
+function RequireAdmin() {
+  const { user } = useAuth()
+  if (user === undefined) return <p className="loading hand">Opening the control room…</p>
+  if (!user) return <Navigate to="/login" replace />
+  if (user.role !== 'admin') return <Navigate to="/app/documents" replace />
+  return <Shell tools={ADMIN_TOOLS} area="admin" />
 }
 
 /** Signing out is a page, so a board with unsaved edits holds it back like any link, and its
@@ -47,6 +58,10 @@ const router = createBrowserRouter(
         />
         <Route path="ask" element={<Ask />} />
         <Route path="history" element={<History />} />
+      </Route>
+      <Route path="/admin" element={<RequireAdmin />}>
+        <Route index element={<Navigate to="dashboard" replace />} />
+        <Route path="dashboard" element={<Dashboard />} />
       </Route>
       <Route path="*" element={<Navigate to="/app/documents" replace />} />
     </>,

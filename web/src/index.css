@@ -32,6 +32,10 @@
   --ok: #b2f2bb;
   --busy: #ffec99;
   --bad: #ffc9c9;
+  --off: #e9ecef;
+  /* Chart strokes and fills: darker than the pastels, so they keep 3:1 on the canvas. */
+  --busy-ink: #a85d00;
+  --bad-ink: #c92a2a;
   --focus: #6965db;
 
   --font-hand: 'Excalifont', 'Segoe Print', 'Comic Sans MS', cursive;
@@ -59,6 +63,9 @@
     --ok: #2b4a30;
     --busy: #4d4320;
     --bad: #552b2b;
+    --off: #2c2c33;
+    --busy-ink: #ffc078;
+    --bad-ink: #ff8787;
     --focus: #a8a5ff;
   }
 }

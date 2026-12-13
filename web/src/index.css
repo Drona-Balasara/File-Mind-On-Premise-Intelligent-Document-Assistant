@@ -172,6 +172,12 @@ select {
   gap: var(--space-4);
 }
 
+/* A grid item is as wide as its widest content by default: a wide table would push its
+   island off a phone screen instead of scrolling inside it. */
+.stack > * {
+  min-width: 0;
+}
+
 .error {
   color: var(--ink);
   background: var(--bad);

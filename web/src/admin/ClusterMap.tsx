@@ -1,6 +1,6 @@
 // The live Cluster Map: the Main Server and its workers as a hand-drawn Excalidraw scene,
 // view only, rebuilt from the heartbeats every few seconds. Arrows are tasks in flight.
-import { convertToExcalidrawElements, Excalidraw } from '@excalidraw/excalidraw'
+import { convertToExcalidrawElements, Excalidraw, MainMenu } from '@excalidraw/excalidraw'
 import '@excalidraw/excalidraw/index.css'
 import { useEffect, useRef, useState } from 'react'
 import { admin, type Stats, type Worker } from '../api'
@@ -66,11 +66,13 @@ function scene(workers: Worker[], stats: Stats): Elements {
     const inRow = Math.min(workers.length - row * PER_ROW, PER_ROW)
     const left = -(inRow * BOX.w + (inRow - 1) * GAP) / 2
     const id = `worker-${w.id}`
+    const x = left + (i % PER_ROW) * (BOX.w + GAP)
+    const y = 300 + row * (BOX.h + 120)
     skeleton.push({
       type: 'rectangle',
       id,
-      x: left + (i % PER_ROW) * (BOX.w + GAP),
-      y: 300 + row * (BOX.h + 120),
+      x,
+      y,
       width: BOX.w,
       height: BOX.h,
       backgroundColor: FILL[state],
@@ -81,11 +83,19 @@ function scene(workers: Worker[], stats: Stats): Elements {
     })
     if (state === 'offline' || state === 'disabled') return // no line to a worker that is gone
     const [task] = w.running
+    // Binding by id does not move an arrow: draw it from the server's bottom to the box's top.
+    const [dx, dy] = [x + BOX.w / 2, y - 6 - 126]
     skeleton.push({
       type: 'arrow',
       id: `link-${w.id}`,
       x: 0,
-      y: 120,
+      y: 126,
+      width: Math.abs(dx),
+      height: dy,
+      points: [
+        [0, 0],
+        [dx, dy],
+      ],
       start: { id: 'server' },
       end: { id },
       strokeWidth: task ? 2 : 1,
@@ -153,7 +163,12 @@ export default function ClusterMap() {
           theme={dark() ? 'dark' : 'light'}
           name="File Mind cluster"
           UIOptions={{ canvasActions: { loadScene: false, saveToActiveFile: false, export: false, clearCanvas: false } }}
-        />
+        >
+          {/* Only saving a picture: the default menu and help link to Excalidraw's own sites. */}
+          <MainMenu>
+            <MainMenu.DefaultItems.SaveAsImage />
+          </MainMenu>
+        </Excalidraw>
       </div>
       <p className="muted note">Redrawn from the workers' heartbeats every 3 s. Scroll or pinch to move around.</p>
     </div>

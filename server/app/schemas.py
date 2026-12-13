@@ -179,5 +179,11 @@ class Scene(BaseModel):
     elements: list[dict[str, Any]] = Field(max_length=20_000)
 
 
+class BoardIn(Scene):
+    # The updated_at of the board this edit started from; None for a board never saved. A save
+    # from an older version is refused, so a second tab or PC cannot silently overwrite it.
+    base: datetime | None = None
+
+
 class BoardOut(Scene):
     updated_at: datetime | None

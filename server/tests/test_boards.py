@@ -25,12 +25,28 @@ def test_a_new_board_is_empty_then_keeps_what_was_saved(client, ana):
     assert first
 
     moved = {**RECT, "x": 99}
-    two = {"elements": [moved, RECT | {"id": "r2"}]}
-    client.put(f"{DOCS}/{doc_id}/board", json=two, headers=ana)
+    two = {"elements": [moved, RECT | {"id": "r2"}], "base": first}
+    assert client.put(f"{DOCS}/{doc_id}/board", json=two, headers=ana).status_code == 200
     r = client.get(f"{DOCS}/{doc_id}/board", headers=ana)
     assert [e["id"] for e in r.json()["elements"]] == ["r1", "r2"]
     assert r.json()["elements"][0]["x"] == 99
     assert r.json()["updated_at"] >= first
+
+
+def test_a_save_from_an_older_version_is_refused(client, ana):
+    """Two tabs open the same board: the one that saves second must not wipe the first."""
+    doc_id = upload(client, ana).json()["id"]
+    url = f"{DOCS}/{doc_id}/board"
+    v1 = client.put(url, json={"elements": [RECT]}, headers=ana).json()["updated_at"]
+    tab_a = client.put(url, json={"elements": [RECT, RECT | {"id": "a"}], "base": v1}, headers=ana)
+    assert tab_a.status_code == 200
+    tab_b = client.put(url, json={"elements": [RECT | {"id": "b"}], "base": v1}, headers=ana)
+    assert tab_b.status_code == 409
+    no_base = client.put(url, json={"elements": []}, headers=ana)  # as if never loaded
+    assert no_base.status_code == 409
+    assert [e["id"] for e in client.get(url, headers=ana).json()["elements"]] == ["r1", "a"]
+    again = {"elements": [], "base": tab_a.json()["updated_at"]}  # tab A goes on saving
+    assert client.put(url, json=again, headers=ana).status_code == 200
 
 
 def test_only_the_owner_sees_or_draws_on_a_board(client, make_user, login, ana):

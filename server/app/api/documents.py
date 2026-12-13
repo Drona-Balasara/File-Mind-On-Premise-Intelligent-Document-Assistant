@@ -17,7 +17,7 @@ from app.audit import record
 from app.db import SessionDep
 from app.filetypes import sniff
 from app.models import Board, Document, Task, User
-from app.schemas import BoardOut, DocumentOut, Scene
+from app.schemas import BoardIn, BoardOut, DocumentOut
 
 log = logging.getLogger(__name__)
 
@@ -148,15 +148,20 @@ def get_board(document_id: uuid.UUID, user: CurrentUser, session: SessionDep) ->
 # A board is drawn by hand: 4 MB of elements is far beyond any real sketch.
 @router.put("/{document_id}/board", max_body_size=4 * 2**20)
 def save_board(
-    document_id: uuid.UUID, scene: Scene, user: CurrentUser, session: SessionDep
+    document_id: uuid.UUID, scene: BoardIn, user: CurrentUser, session: SessionDep
 ) -> BoardOut:
+    """Save the board, only if nobody saved it since `base`: another tab or PC may have."""
     _own(session, user, document_id)
-    # shortcut: last write wins; one person edits their own board, so no version check yet.
-    stmt = insert(Board).values(document_id=document_id, scene=scene.model_dump())
+    stmt = insert(Board).values(document_id=document_id, scene={"elements": scene.elements})
     stmt = stmt.on_conflict_do_update(
         index_elements=[Board.document_id],
         set_={"scene": stmt.excluded.scene, "updated_at": func.now()},
+        where=Board.updated_at == scene.base,  # IS NULL when base is None: never true here
     ).returning(Board.updated_at)
     updated_at = session.scalar(stmt)
+    if updated_at is None:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "This board changed in another tab or on another PC"
+        )
     session.commit()
     return BoardOut(elements=scene.elements, updated_at=updated_at)

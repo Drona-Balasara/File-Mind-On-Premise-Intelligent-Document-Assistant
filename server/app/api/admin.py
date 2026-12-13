@@ -3,11 +3,12 @@ from datetime import UTC, datetime, timedelta
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
-from sqlalchemy import func, select, update
+from sqlalchemy import Text, func, literal, select, update
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app import answers, pipeline, queue
+from app import answers, model_tags, pipeline, queue
 from app.api.deps import AdminUser, SettingsDep, require_admin
 from app.audit import record
 from app.core.security import hash_password, new_token
@@ -16,6 +17,7 @@ from app.models import (
     AuditLog,
     Capability,
     Document,
+    ModelConfig,
     RefreshToken,
     Role,
     Task,
@@ -28,6 +30,8 @@ from app.models import Query as Question
 from app.schemas import (
     AuditOut,
     FinishedCount,
+    ModelIn,
+    ModelSetting,
     QueueCount,
     RunningTask,
     StatsOut,
@@ -276,6 +280,63 @@ def list_tasks(
     if status_ is not None:
         query = query.where(Task.status == status_)
     return [TaskOut.model_validate(t) for t in session.scalars(query)]
+
+
+def _model_setting(session: Session, capability: Capability) -> ModelSetting:
+    return ModelSetting(
+        capability=capability,
+        tag=model_tags.chosen(session, capability),
+        default_tag=model_tags.default(capability),
+    )
+
+
+@router.get("/models")
+def list_models(session: SessionDep) -> list[ModelSetting]:
+    return [_model_setting(session, c) for c in model_tags.CONFIGURABLE]
+
+
+@router.put("/models/{capability}")
+def set_model(
+    capability: Capability, body: ModelIn, request: Request, admin: AdminUser, session: SessionDep
+) -> ModelSetting:
+    """Choose the model for EMBED or GENERATE, or go back to the default with null.
+
+    Queued tasks switch to the new model, so none waits for a model no worker has. A new
+    embedding model re-embeds every document; until then search finds them by keywords.
+    """
+    if capability not in model_tags.CONFIGURABLE:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Only EMBED and GENERATE have a model")
+    old = model_tags.chosen(session, capability)
+    if body.tag == old:
+        return _model_setting(session, capability)
+    if body.tag is None:
+        session.execute(ModelConfig.__table__.delete().where(ModelConfig.capability == capability))
+    else:
+        values = {"tag": body.tag, "updated_at": func.now(), "updated_by": admin.id}
+        session.execute(
+            insert(ModelConfig)
+            .values(capability=capability, **values)
+            .on_conflict_do_update(index_elements=[ModelConfig.capability], set_=values)
+        )
+    new = model_tags.embedding_model(session) if capability == Capability.EMBED else body.tag
+    payload = (
+        Task.payload.op("||")(func.jsonb_build_object("model", new))
+        if new
+        else Task.payload.op("-")(literal("model", Text))
+    )
+    session.execute(
+        update(Task)
+        .where(Task.type == capability, Task.status == TaskStatus.QUEUED)
+        .values(payload=payload)
+    )
+    detail: dict[str, object] = {"from": old, "to": body.tag}
+    if capability == Capability.EMBED:
+        detail["embed_tasks"] = pipeline.queue_missing_embeddings(session)
+    record(
+        session, "model.set", request=request, actor_id=admin.id, target=capability, detail=detail
+    )
+    session.commit()
+    return _model_setting(session, capability)
 
 
 @router.get("/audit")

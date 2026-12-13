@@ -1,6 +1,6 @@
 import uuid
 from datetime import datetime
-from typing import Any
+from typing import Annotated, Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -107,6 +107,18 @@ class StatsOut(BaseModel):
     per_worker: list[WorkerFinished]  # tasks finished in the last 24 hours, by worker
 
 
+class ModelSetting(BaseModel):
+    capability: Capability
+    tag: str | None  # the admin's choice; None: the default
+    # EMBED: FILEMIND_EMBEDDING_MODEL. GENERATE: None, each worker answers with its own model.
+    default_tag: str | None
+
+
+class ModelIn(BaseModel):
+    # An Ollama tag such as qwen3.5:4b or hf.co/org/repo:Q4_K_M. null: back to the default.
+    tag: str | None = Field(max_length=200, pattern=r"^[A-Za-z0-9][A-Za-z0-9._:/-]*$")
+
+
 class WorkerToken(BaseModel):
     """The token is shown once. Only its hash is stored."""
 
@@ -139,6 +151,8 @@ class TaskOut(BaseModel):
 
 class ClaimIn(BaseModel):
     capabilities: list[Capability] = Field(min_length=1)
+    # The Ollama model tags this worker has. Tasks naming another model go to other workers.
+    models: list[Annotated[str, Field(max_length=200)]] | None = Field(default=None, max_length=500)
 
 
 class HeartbeatIn(BaseModel):

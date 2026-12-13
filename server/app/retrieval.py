@@ -13,7 +13,7 @@ from pydantic import ValidationError
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from app import queue
+from app import model_tags, queue
 from app.core.config import Settings
 from app.models import Capability, Task, TaskStatus
 from app.pipeline import EmbedResult, embed_payload
@@ -41,9 +41,10 @@ def embed_query(session: Session, settings: Settings, query: str) -> list[float]
     The question text is removed from the task afterwards, so admins cannot read it there.
     """
     lease = timedelta(seconds=settings.task_lease_seconds)
-    if not queue.worker_online(session, Capability.EMBED, lease):
+    model = model_tags.embedding_model(session)
+    if not queue.worker_online(session, Capability.EMBED, lease, model):
         return None  # don't make the user wait for a worker that isn't there
-    payload = embed_payload(settings.embedding_model, settings.embed_query_prefix, texts=[query])
+    payload = embed_payload(model, settings.embed_query_prefix, texts=[query])
     task = queue.enqueue(session, Capability.EMBED, payload, priority=0, max_attempts=1)
     session.commit()
     deadline = time.monotonic() + settings.query_embed_timeout_seconds
@@ -56,7 +57,7 @@ def embed_query(session: Session, settings: Settings, query: str) -> list[float]
             session.rollback()  # end the previous snapshot so the refresh sees new commits
             session.refresh(task)
             if task.status == TaskStatus.DONE:
-                vector = _single_vector(task, settings.embedding_model)
+                vector = _single_vector(task, model)
                 break
             if task.status == TaskStatus.DEAD:
                 break

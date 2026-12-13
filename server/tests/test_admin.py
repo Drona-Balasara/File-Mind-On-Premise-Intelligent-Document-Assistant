@@ -1,10 +1,10 @@
 import pytest
+from conftest import PASSWORD
 from sqlalchemy import select, text
 from sqlalchemy.exc import DBAPIError
 
 from app.models import AuditLog, Role
 from app.seed_admin import seed_admin
-from tests.conftest import PASSWORD
 
 USERS = "/api/admin/users"
 NEW = {"email": "bob@corp.lan", "password": "long enough password"}

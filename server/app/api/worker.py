@@ -55,7 +55,7 @@ def heartbeat(
 )
 def claim(body: ClaimIn, worker: CurrentWorker, session: SessionDep, settings: SettingsDep) -> Any:
     lease = timedelta(seconds=settings.task_lease_seconds)
-    task = queue.claim_next(session, worker, body.capabilities, lease)
+    task = queue.claim_next(session, worker, body.capabilities, lease, body.models)
     session.commit()
     if task is None:
         return Response(status_code=status.HTTP_204_NO_CONTENT)

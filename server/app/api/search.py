@@ -2,7 +2,7 @@ from dataclasses import asdict
 
 from fastapi import APIRouter
 
-from app import retrieval
+from app import model_tags, retrieval
 from app.api.deps import CurrentUser, SettingsDep
 from app.db import SessionDep
 from app.schemas import SearchHit, SearchIn, SearchOut
@@ -21,7 +21,7 @@ def search(
         user.id,
         body.query,
         vector,
-        model=settings.embedding_model,
+        model=model_tags.embedding_model(session),
         top_k=body.top_k,
     )
     return SearchOut(

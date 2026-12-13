@@ -13,7 +13,7 @@ from fastapi.sse import EventSourceResponse, ServerSentEvent
 from sqlalchemy import select
 from sqlalchemy.orm import sessionmaker
 
-from app import answers, audit, queue, retrieval
+from app import answers, audit, model_tags, queue, retrieval
 from app.api.deps import CurrentUser, SettingsDep
 from app.db import SessionDep
 from app.models import Capability, Query, QueryStatus
@@ -34,7 +34,9 @@ def _create_query(
     """Retrieve sources and queue the answer. A dependency: it runs before the stream starts,
     so its errors are still real HTTP statuses."""
     lease = timedelta(seconds=settings.task_lease_seconds)
-    if not queue.worker_online(session, Capability.GENERATE, lease):
+    if not queue.worker_online(
+        session, Capability.GENERATE, lease, model_tags.generation_model(session)
+    ):
         raise HTTPException(
             status.HTTP_503_SERVICE_UNAVAILABLE, "No worker can answer questions right now"
         )
@@ -44,7 +46,7 @@ def _create_query(
         user.id,
         body.question,
         vector,
-        model=settings.embedding_model,
+        model=model_tags.embedding_model(session),
         top_k=settings.answer_sources,
     )
     query = Query(

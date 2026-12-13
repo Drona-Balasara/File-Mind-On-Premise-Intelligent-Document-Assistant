@@ -277,3 +277,21 @@ class Board(Base):
     # {"elements": [...]}: Excalidraw elements, drawn by the owner's browser only.
     scene: Mapped[dict[str, Any]] = mapped_column(JSONB)
     updated_at: Mapped[datetime] = mapped_column(server_default=func.now())
+
+
+class ModelConfig(Base):
+    """The model tag an admin chose for a capability. No row: the default (see model_tags.py)."""
+
+    __tablename__ = "model_config"
+    __table_args__ = (
+        CheckConstraint(
+            "capability IN ('EMBED', 'GENERATE')", name="model_config_capability_check"
+        ),
+    )
+
+    capability: Mapped[str] = mapped_column(Text, primary_key=True)
+    tag: Mapped[str] = mapped_column(Text)
+    updated_at: Mapped[datetime] = mapped_column(server_default=func.now())
+    updated_by: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
+    )

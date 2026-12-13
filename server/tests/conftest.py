@@ -54,7 +54,7 @@ def db(engine: Engine) -> Iterator[Session]:
     with engine.begin() as conn:
         tables = (
             "users, refresh_tokens, audit_log, workers, tasks, documents, pages, chunks, queries,"
-            " boards"
+            " boards, model_config"
         )
         conn.execute(text(f"TRUNCATE {tables} RESTART IDENTITY CASCADE"))
     with Session(engine, expire_on_commit=False) as session:

@@ -9,7 +9,7 @@ from collections.abc import Callable, Iterable
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import ColumnElement, case, exists, select, update
+from sqlalchemy import ColumnElement, case, exists, or_, select, true, update
 from sqlalchemy.orm import Session
 
 from app.models import Capability, Task, TaskStatus, Worker, WorkerState
@@ -100,21 +100,29 @@ def release_worker(session: Session, worker: Worker) -> int:
 
 
 def claim_next(
-    session: Session, worker: Worker, capabilities: Iterable[Capability], lease: timedelta
+    session: Session,
+    worker: Worker,
+    capabilities: Iterable[Capability],
+    lease: timedelta,
+    models: list[str] | None = None,
 ) -> Task | None:
-    """Lease the most urgent queued task this worker can run, or return None."""
+    """Lease the most urgent queued task this worker can run, or return None.
+
+    models: the model tags this worker has. A task that names a model it lacks is left
+    for another worker. None: the worker did not say, so model is not checked.
+    """
     if worker.state != WorkerState.ACTIVE:
         return None
     now = datetime.now(UTC)
     requeue_expired(session, now)
     # SKIP LOCKED: concurrent claims pass over rows another transaction holds,
     # so no task is handed out twice and claimers never wait on each other.
+    query = select(Task).where(Task.status == TaskStatus.QUEUED, Task.type.in_(list(capabilities)))
+    if models is not None:
+        model = Task.payload["model"].astext
+        query = query.where(or_(model.is_(None), model.in_(models)))
     task = session.scalar(
-        select(Task)
-        .where(Task.status == TaskStatus.QUEUED, Task.type.in_(list(capabilities)))
-        .order_by(Task.priority, Task.id)
-        .limit(1)
-        .with_for_update(skip_locked=True)
+        query.order_by(Task.priority, Task.id).limit(1).with_for_update(skip_locked=True)
     )
     if task is None:
         return None
@@ -188,8 +196,10 @@ def retry_dead(task: Task) -> None:
     task.finished_at = None
 
 
-def worker_online(session: Session, capability: Capability, within: timedelta) -> bool:
-    """Whether an active worker with this capability sent a heartbeat recently."""
+def worker_online(
+    session: Session, capability: Capability, within: timedelta, model: str | None = None
+) -> bool:
+    """Whether an active worker with this capability (and model, if given) beat recently."""
     recent = datetime.now(UTC) - within
     return bool(
         session.scalar(
@@ -198,6 +208,13 @@ def worker_online(session: Session, capability: Capability, within: timedelta) -
                     Worker.state == WorkerState.ACTIVE,
                     Worker.capabilities.contains([capability.value]),
                     Worker.last_heartbeat > recent,
+                    # A worker that does not report its models is not checked, as in claim.
+                    or_(
+                        ~Worker.metrics.has_key("models"),
+                        Worker.metrics.contains({"models": [model]}),
+                    )
+                    if model
+                    else true(),
                 )
             )
         )

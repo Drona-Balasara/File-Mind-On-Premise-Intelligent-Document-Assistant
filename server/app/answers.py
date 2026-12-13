@@ -11,7 +11,7 @@ from datetime import UTC, datetime
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app import queue
+from app import model_tags, queue
 from app.models import Capability, Chunk, Query, QueryStatus, Task, TaskStatus
 from app.retrieval import Hit
 
@@ -49,7 +49,10 @@ def start(session: Session, query: Query) -> None:
     if not query.sources:
         _settle(query, QueryStatus.DONE, answer=NOT_FOUND)
         return
-    queue.enqueue(session, Capability.GENERATE, {"query_id": str(query.id)}, priority=0)
+    payload = {"query_id": str(query.id)}
+    if model := model_tags.generation_model(session):
+        payload["model"] = model  # else the worker answers with its own model
+    queue.enqueue(session, Capability.GENERATE, payload, priority=0)
 
 
 def reopen(session: Session, task: Task) -> None:

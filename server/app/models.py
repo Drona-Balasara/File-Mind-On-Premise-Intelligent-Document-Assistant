@@ -233,6 +233,7 @@ class QueryStatus(StrEnum):
     ANSWERING = "answering"  # a worker is streaming the answer in
     DONE = "done"
     FAILED = "failed"
+    STOPPED = "stopped"  # the asker pressed Stop
 
 
 class Query(Base):
@@ -241,7 +242,8 @@ class Query(Base):
     __tablename__ = "queries"
     __table_args__ = (
         CheckConstraint(
-            "status IN ('pending', 'answering', 'done', 'failed')", name="queries_status_check"
+            "status IN ('pending', 'answering', 'done', 'failed', 'stopped')",
+            name="queries_status_check",
         ),
         Index("ix_queries_user_created", "user_id", "created_at"),
     )

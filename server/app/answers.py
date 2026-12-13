@@ -64,6 +64,30 @@ def reopen(session: Session, task: Task) -> None:
         query.finished_at = None
 
 
+def stop(session: Session, query: Query) -> None:
+    """The asker pressed Stop: settle the question and take its task back from the worker.
+
+    The task row is locked before the query, the order every queue path uses. A worker that
+    is writing the answer gets 409 on its next progress post, and stops the model.
+    """
+    task = session.scalar(
+        select(Task)
+        .where(
+            Task.type == Capability.GENERATE,
+            Task.status.in_([TaskStatus.QUEUED, TaskStatus.RUNNING]),
+            Task.payload["query_id"].astext == str(query.id),
+        )
+        .with_for_update()
+    )
+    session.refresh(query, with_for_update=True)
+    if query.status not in (QueryStatus.PENDING, QueryStatus.ANSWERING):
+        return  # already settled: nothing to stop
+    query.status = QueryStatus.STOPPED
+    query.finished_at = datetime.now(UTC)
+    if task is not None:
+        queue.fail(session, task, "Stopped by the asker", retryable=False)
+
+
 def prompt(session: Session, query: Query, max_chars: int) -> dict:
     """The chat messages for the LLM: the numbered sources, then the question.
 
@@ -111,8 +135,8 @@ def finish(session: Session, task: Task) -> None:
     result = task.result if isinstance(task.result, dict) else {}
     task.result = {"chars": len(result.get("answer") or "")}  # the answer lives in the query
     query = session.get(Query, uuid.UUID(task.payload["query_id"]), with_for_update=True)
-    if query is None or query.status in (QueryStatus.DONE, QueryStatus.FAILED):
-        return
+    if query is None or query.status not in (QueryStatus.PENDING, QueryStatus.ANSWERING):
+        return  # already settled: answered, failed or stopped
     answer, model = result.get("answer"), result.get("model")
     if task.status == TaskStatus.DONE and isinstance(answer, str) and isinstance(model, str):
         query.model = model

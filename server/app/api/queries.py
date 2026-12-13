@@ -66,7 +66,8 @@ async def ask(
     first: Annotated[QueryOut, Depends(_create_query)], request: Request, settings: SettingsDep
 ) -> AsyncIterator[ServerSentEvent]:
     """Ask a question. Events: `query` (its id and sources), then `delta` pieces of the answer
-    (`reset` if a retry restarts it), then `done` with the final query, or `error`.
+    (`reset` if a retry restarts it), then `done` with the final query, `stopped` if the
+    asker pressed Stop, or `error`.
 
     The answer is saved either way: if the stream ends early, read it from history.
     Async on purpose: a stream waits minutes for a worker, and must not hold a server thread
@@ -90,6 +91,9 @@ async def ask(
             sent = out.answer
         if out.status == QueryStatus.DONE:
             yield ServerSentEvent(data=out.model_dump(mode="json"), event="done")
+            return
+        if out.status == QueryStatus.STOPPED:
+            yield ServerSentEvent(data=out.model_dump(mode="json"), event="stopped")
             return
         if out.status == QueryStatus.FAILED:
             yield ServerSentEvent(data={"message": out.error}, event="error")
@@ -131,3 +135,16 @@ def get_query(query_id: uuid.UUID, user: CurrentUser, session: SessionDep) -> Qu
     if query is None or query.user_id != user.id:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Question not found")
     return QueryOut.model_validate(query, from_attributes=True)
+
+
+@router.post("/{query_id}/stop", status_code=status.HTTP_204_NO_CONTENT)
+def stop_query(query_id: uuid.UUID, user: CurrentUser, session: SessionDep) -> None:
+    """Stop a question while it is answered: the worker stops writing, and its GPU is free.
+
+    Leaving the page does not stop a question: its answer still lands in history.
+    """
+    query = session.get(Query, query_id)
+    if query is None or query.user_id != user.id:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Question not found")
+    answers.stop(session, query)
+    session.commit()

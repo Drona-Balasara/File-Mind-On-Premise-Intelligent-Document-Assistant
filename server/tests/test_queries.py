@@ -88,8 +88,13 @@ def run_worker(auth, steps, seen: dict) -> threading.Thread:
         task = r.json()
         seen["task"] = task
         seen["prompt"] = w.get(f"/api/worker/tasks/{task['id']}/prompt", headers=auth).json()
-        for kind, body in steps:
-            w.post(f"/api/worker/tasks/{task['id']}/{kind}", json=body, headers=auth)
+        for step in steps:
+            if callable(step):  # something else happens meanwhile, e.g. the asker stops
+                step(w, task)
+                continue
+            kind, body = step
+            r = w.post(f"/api/worker/tasks/{task['id']}/{kind}", json=body, headers=auth)
+            seen.setdefault("codes", []).append((kind, r.status_code))
             time.sleep(0.15)  # let the stream see each step
 
     t = threading.Thread(target=_run)
@@ -182,6 +187,57 @@ def test_failed_generation_ends_the_stream_with_an_error(client, db, ana, regist
     t.join(10)
     assert got[-1] == ("error", {"message": "The answer could not be written: out of VRAM"})
     assert client.get(QUERIES, headers=ana).json()[0]["status"] == "failed"
+
+
+def test_stop_ends_the_stream_and_takes_the_task_from_the_worker(
+    client, db, ana, register, make_user, login
+):
+    owner = db.scalar(select(User).where(User.email == "ana@corp.lan"))
+    add_doc(db, owner, "a.pdf", ["quarterly budget numbers"])
+    auth = register("gpu-pc")
+    make_user("bob@corp.lan")
+    bob = login("bob@corp.lan")
+
+    def press_stop(w, task):
+        query_id = task["payload"]["query_id"]
+        assert w.post(f"{QUERIES}/{query_id}/stop", headers=bob).status_code == 404
+        assert w.post(f"{QUERIES}/{query_id}/stop", headers=ana).status_code == 204
+        assert w.post(f"{QUERIES}/{query_id}/stop", headers=ana).status_code == 204  # again: no-op
+
+    steps = [
+        ("progress", {"answer": "The budget"}),
+        press_stop,
+        ("progress", {"answer": "The budget is"}),  # the worker learns it was stopped
+        ("complete", {"result": {"model": "m", "answer": "The budget is 5 [1]."}}),
+    ]
+    seen: dict = {}
+    t = run_worker(auth, steps, seen)
+    got = ask(client, ana, "budget?")
+    t.join(10)
+
+    assert got[-1][0] == "stopped"
+    assert (got[-1][1]["status"], got[-1][1]["answer"]) == ("stopped", "The budget")
+    assert seen["codes"] == [("progress", 204), ("progress", 409), ("complete", 409)]
+    task = db.scalar(select(Task).where(Task.type == Capability.GENERATE))
+    db.refresh(task)
+    assert (task.status, task.error) == ("dead", "Stopped by the asker")
+    [saved] = client.get(QUERIES, headers=ana).json()
+    assert (saved["status"], saved["answer"]) == ("stopped", "The budget")
+    assert saved["finished_at"] is not None
+
+
+def test_stop_before_a_worker_starts_leaves_nothing_to_claim(
+    client, db, ana, register, monkeypatch
+):
+    owner = db.scalar(select(User).where(User.email == "ana@corp.lan"))
+    add_doc(db, owner, "a.pdf", ["quarterly budget numbers"])
+    auth = register("gpu-pc")
+    monkeypatch.setattr(get_settings(), "answer_stream_seconds", 0.2)  # no worker answers
+    query_id = ask(client, ana, "budget?")[0][1]["id"]
+    assert client.post(f"{QUERIES}/{query_id}/stop", headers=ana).status_code == 204
+    claim = {"capabilities": ["GENERATE"]}
+    assert client.post("/api/worker/tasks/claim", json=claim, headers=auth).status_code == 204
+    assert client.get(f"{QUERIES}/{query_id}", headers=ana).json()["status"] == "stopped"
 
 
 def test_prompt_is_for_the_holder_only_and_skips_deleted_sources(

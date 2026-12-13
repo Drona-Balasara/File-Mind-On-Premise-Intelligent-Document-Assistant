@@ -81,7 +81,7 @@ def test_parts_go_to_several_workers_and_are_combined(client, db, ana, worker):
     first, second = claim(client, gpu), claim(client, mac)  # two PCs at once
     assert set(first["payload"]) == {"summary_id", "part"}  # no document text in the queue
     text = user_text(client, gpu, first)
-    assert text.startswith("Summarize this part") and "Pages 1-2:" in text
+    assert text.startswith("List the main points of this part") and "Pages 1-2:" in text
     assert "chunk 0" in text and "chunk 1" in text and "chunk 2" not in text
     finish(client, gpu, first, "Part one says A.")
     finish(client, mac, second, "Part two says B.")
@@ -92,7 +92,7 @@ def test_parts_go_to_several_workers_and_are_combined(client, db, ana, worker):
 
     last = claim(client, mac)
     text = user_text(client, mac, last)
-    assert text.startswith("These are summaries") and "at most 250 words" in text
+    assert text.startswith("These are the main points") and "Summarize the whole" in text
     assert text.index("Part one") < text.index("Part two") < text.index("Part three")
     assert "Pages 5-6:\nPart three says C." in text
     finish(client, mac, last, "The whole report: A, B and C.")
@@ -116,7 +116,7 @@ def test_a_short_document_is_summarized_in_one_step(client, db, ana, worker):
     gpu = worker("gpu-pc")
     client.post(url(doc), headers=headers)
     task = claim(client, gpu)
-    assert user_text(client, gpu, task).startswith("Summarize this document in at most 250")
+    assert user_text(client, gpu, task).startswith("Summarize the whole document")
     finish(client, gpu, task, "A memo about lunch.")
     assert client.get(url(doc), headers=headers).json()["summary"] == "A memo about lunch."
     # Summarizing again replaces it.

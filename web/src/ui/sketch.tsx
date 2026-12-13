@@ -32,8 +32,13 @@ export function Sketch<T extends ElementType = 'div'>(props: SketchProps<T>) {
     const host = svg?.parentElement
     if (!svg || !host) return
     let fresh = true // draw in only when the border first appears, never on a resize
+    let drawnSize = ''
     const draw = () => {
       const { width, height } = host.getBoundingClientRect()
+      // ResizeObserver also reports the first size, before the first paint: redrawing then
+      // would replace the drawing-in border with a still one.
+      if (`${width}x${height}` === drawnSize) return
+      drawnSize = `${width}x${height}`
       svg.replaceChildren()
       if (width < 4 || height < 4) return
       svg.setAttribute('viewBox', `0 0 ${width} ${height}`)

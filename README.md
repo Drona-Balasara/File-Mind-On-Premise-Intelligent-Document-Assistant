@@ -114,3 +114,4 @@ File Mind's look borrows the hand-drawn style of [Excalidraw](https://excalidraw
 | [rough.js](https://github.com/rough-stuff/rough) | The hand-drawn borders of every panel and control | MIT |
 | [Excalifont](https://github.com/excalidraw/excalidraw) | Headings and controls. © 2024 Excalidraw, designed by Ján Filípek / DizajnDesign, based on Virgil | SIL OFL 1.1 |
 | [Nunito](https://github.com/googlefonts/nunito) | Body text. © 2014 The Nunito Project Authors | SIL OFL 1.1 |
+| The other fonts that come with Excalidraw: Virgil, Lilita One, Assistant, Cascadia Code, Xiaolai SC, Liberation Sans, Comic Shanns | The boards' font choices, and Chinese, Japanese and Korean text | SIL OFL 1.1, MIT and the Liberation license; see `/licenses/Excalidraw-fonts.txt` |

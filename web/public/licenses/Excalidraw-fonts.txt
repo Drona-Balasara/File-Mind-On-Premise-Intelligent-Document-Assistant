@@ -1,0 +1,49 @@
+Fonts that come with the Excalidraw boards, served from /excalidraw/fonts/.
+Each font keeps its own copyright and license, as listed below. The copyright lines
+are copied from the font files themselves.
+
+Font             Copyright                                              License
+---------------  -----------------------------------------------------  ------------------------------
+Excalifont       Copyright (c) 2024 by Excalidraw                       SIL OFL 1.1 (Excalifont-OFL.txt)
+Nunito           Copyright 2014 The Nunito Project Authors              SIL OFL 1.1 (Nunito-OFL.txt)
+Virgil           Copyright (c) 2011 by Your Own Font Foundry            SIL OFL 1.1
+Lilita One       Copyright (c) 2011 Juan Montoreano, with Reserved      SIL OFL 1.1
+                 Font Name "Lilita One"
+Assistant        Copyright 2020 The Assistant Project Authors;          SIL OFL 1.1
+                 Copyright 2010 The Source Sans Pro Authors
+Cascadia Code    (c) 2020 Microsoft Corporation                         SIL OFL 1.1
+Xiaolai SC       Copyright (c) 2020 LXGW                                SIL OFL 1.1
+Liberation Sans  Digitized data (c) 2007 Ascender Corporation           The Liberation font license,
+                                                                        http://www.ascendercorp.com/liberation.html
+Comic Shanns     See the MIT License below                              MIT
+
+The full text of the SIL Open Font License 1.1 is in Excalifont-OFL.txt.
+
+Comic Shanns
+------------
+
+MIT License
+
+Copyright (c) 2018 Shannon Miwa
+Copyright (c) 2023 Jesus Gonzalez
+Copyright (c) 2023 Rodrigo Batista de Moraes
+Copyright (c) 2024 Fini Jastrow
+Copyright (c) 2024 Kyle Beechly
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

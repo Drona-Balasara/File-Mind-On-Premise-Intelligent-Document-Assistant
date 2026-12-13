@@ -10,6 +10,9 @@
 # Each backup is a folder in deploy/backups. It holds documents and password hashes: keep it
 # as safe as the server itself.
 set -eu
+# Backups are for root only: they hold documents, password hashes and the private key of the
+# certificate authority every PC trusts, which would let anyone pose as File Mind.
+umask 077
 
 case "${1:-backup}" in
 backup)

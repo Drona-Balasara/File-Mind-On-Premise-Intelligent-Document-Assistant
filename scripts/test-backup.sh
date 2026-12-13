@@ -55,6 +55,8 @@ c run --rm -T --no-deps --entrypoint sh backup -c '
     for d in /backups/filemind-*; do
         case "$d" in *.partial) echo "unfinished backup: $d"; exit 1 ;; esac
         tar -tzf "$d/files.tar.gz" | grep -qx ./ab/kept || { echo "$d lacks ./ab/kept"; exit 1; }
+        [ "$(stat -c %a "$d" "$d"/*)" = "$(printf "700\n600\n600\n600")" ] ||
+            { echo "$d can be read by others"; exit 1; }
         n=$((n + 1))
     done
     [ "$n" = 3 ] || { echo "$n backups, not 3"; exit 1; }

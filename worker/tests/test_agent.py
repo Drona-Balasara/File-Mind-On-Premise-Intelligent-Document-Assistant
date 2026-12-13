@@ -1,11 +1,13 @@
 import json
+import ssl
 
+import certifi
 import httpx
 import pytest
 from conftest import make_pdf
 
 from filemind_worker import capabilities, metrics, ollama
-from filemind_worker.agent import Agent, TokenRejected
+from filemind_worker.agent import Agent, TokenRejected, server_trust
 from filemind_worker.capabilities import generate
 from filemind_worker.config import Settings
 
@@ -458,3 +460,13 @@ def test_generate_uses_the_model_the_task_names():
     assert (path, body["model"], body["think"]) == ("/api/chat", "llama3.2:3b", False)
     [(_, outcome, report)] = server.reports
     assert (outcome, report["result"]["model"]) == ("complete", "llama3.2:3b")
+
+
+def test_the_server_certificate_can_be_trusted_from_a_ca_file():
+    # Caddy's own CA (tls internal) is in no trust store: the worker loads its root.crt.
+    bundle = certifi.where()  # any file of PEM certificates
+    plain = Settings(server_url="https://s", token="t")
+    assert server_trust(plain) is True  # the usual CAs
+    context = server_trust(Settings(server_url="https://s", token="t", ca_file=bundle))
+    loaded = {c["serialNumber"] for c in context.get_ca_certs()}
+    assert loaded and context.verify_mode == ssl.CERT_REQUIRED and context.check_hostname

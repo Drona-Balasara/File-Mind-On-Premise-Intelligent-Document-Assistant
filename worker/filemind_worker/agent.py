@@ -4,6 +4,7 @@ One task runs at a time. Run more worker processes on a machine to get more para
 """
 
 import logging
+import ssl
 import threading
 from typing import Any
 
@@ -79,6 +80,7 @@ class Agent:
                 base_url=settings.server_url,
                 headers={"Authorization": f"Bearer {settings.token.get_secret_value()}"},
                 timeout=settings.timeout_seconds,
+                verify=server_trust(settings),
                 transport=transport,
             )
             for _ in range(2)
@@ -239,6 +241,11 @@ class Agent:
     def close(self) -> None:
         self._http.close()
         self._hb_http.close()
+
+
+def server_trust(settings: Settings) -> ssl.SSLContext | bool:
+    """What the server's certificate must be signed by: the CA file if set, else the usual CAs."""
+    return ssl.create_default_context(cafile=settings.ca_file) if settings.ca_file else True
 
 
 def _clip(error: BaseException) -> str:

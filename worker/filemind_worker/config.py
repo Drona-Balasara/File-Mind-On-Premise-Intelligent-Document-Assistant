@@ -1,3 +1,5 @@
+from pathlib import Path
+
 from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -7,8 +9,11 @@ class Settings(BaseSettings):
         env_prefix="FILEMIND_WORKER_", env_file=".env", extra="ignore"
     )
 
-    # The Main Server, e.g. http://192.168.1.10:8000
+    # The Main Server, e.g. https://filemind.lan
     server_url: str
+    # The certificate authority that signed the server's HTTPS certificate, when this PC does
+    # not know it: with Caddy's own CA (tls internal), its root.crt copied from the server.
+    ca_file: Path | None = None
     # Issued once by an admin (POST /api/admin/workers); starts with fmw_.
     token: SecretStr
     # Comma-separated, e.g. "EXTRACT,OCR,EMBED". Only capabilities this worker has code for

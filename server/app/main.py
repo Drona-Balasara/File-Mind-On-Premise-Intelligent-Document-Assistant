@@ -5,9 +5,12 @@ from fastapi import FastAPI
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
-from app import pipeline
+from app import logs, pipeline
 from app.api import admin, auth, documents, queries, search, worker
 from app.core.config import get_settings
+
+# At import: uvicorn imports the app before its first log line, so every line has one format.
+logs.setup(as_json=get_settings().log_json)
 
 
 @asynccontextmanager
@@ -25,6 +28,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 
 app = FastAPI(title="File Mind Main Server", version="0.10.0", lifespan=lifespan)
+app.add_middleware(logs.RequestLog)
 app.include_router(auth.router)
 app.include_router(admin.router)
 app.include_router(worker.router)

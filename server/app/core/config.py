@@ -36,6 +36,8 @@ class Settings(BaseSettings):
     answer_stream_seconds: float = 600.0
     # Secure cookies are only sent over HTTPS. Set to false for local http dev only.
     cookie_secure: bool = True
+    # One JSON object per log line, for log collectors. Plain text reads better in a terminal.
+    log_json: bool = False
 
 
 @lru_cache

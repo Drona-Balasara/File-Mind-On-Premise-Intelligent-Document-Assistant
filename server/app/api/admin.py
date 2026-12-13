@@ -3,7 +3,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
-from sqlalchemy import Text, func, literal, select, update
+from sqlalchemy import Text, delete, func, literal, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -111,11 +111,9 @@ def update_user(
         user.password_hash = hash_password(body.password)
     if detail.get("is_active") is False or "password_reset" in detail:
         # Signed-in browsers lose their session at the next refresh, not only new logins.
-        session.execute(
-            update(RefreshToken)
-            .where(RefreshToken.user_id == user.id, RefreshToken.revoked_at.is_(None))
-            .values(revoked_at=datetime.now(UTC))
-        )
+        # Deleted, not revoked: a revoked token shown again looks stolen to /refresh, which
+        # would log a false theft and end the session the user opens with the new password.
+        session.execute(delete(RefreshToken).where(RefreshToken.user_id == user.id))
     if detail:
         record(
             session,

@@ -3,6 +3,7 @@ from conftest import PASSWORD
 from sqlalchemy import select, text
 from sqlalchemy.exc import DBAPIError
 
+from app.api.auth import COOKIE
 from app.models import AuditLog, Role
 from app.seed_admin import seed_admin
 
@@ -123,6 +124,26 @@ def test_a_new_password_ends_the_users_sessions(client, make_user, login, db):
     [entry] = db.scalars(select(AuditLog).where(AuditLog.action == "user.update"))
     assert entry.detail == {"password_reset": True}
     assert new not in str(entry.detail)
+
+
+def test_a_reset_does_not_look_like_a_stolen_session(client, make_user, login, db):
+    make_user("root@corp.lan", Role.ADMIN)
+    make_user("ana@corp.lan")
+    root = login("root@corp.lan")
+    ana_id = _user_id(client, root, "ana@corp.lan")
+    login("ana@corp.lan")
+    phone = client.cookies.get(COOKIE)
+    new = "a brand new password"
+    client.patch(f"{USERS}/{ana_id}", json={"password": new}, headers=root)
+    login("ana@corp.lan", new)  # her laptop signs in again
+
+    # Her phone still holds the old cookie and refreshes a minute later, past the grace.
+    db.execute(text("UPDATE refresh_tokens SET revoked_at = revoked_at - interval '1 minute'"))
+    db.commit()
+    old = client.post("/api/auth/refresh", headers={"Cookie": f"{COOKIE}={phone}"})
+    assert old.status_code == 401
+    assert client.post("/api/auth/refresh").status_code == 200  # the laptop stays signed in
+    assert not db.scalars(select(AuditLog).where(AuditLog.action == "auth.refresh_reuse")).all()
 
 
 def test_an_admin_cannot_lock_themselves_out(client, make_user, login):

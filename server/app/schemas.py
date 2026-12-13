@@ -24,6 +24,14 @@ class UserCreate(BaseModel):
     role: Role = Role.EMPLOYEE
 
 
+class UserUpdate(BaseModel):
+    """Only the fields given change. A new password ends the user's sessions."""
+
+    role: Role | None = None
+    is_active: bool | None = None
+    password: str | None = Field(default=None, min_length=12, max_length=128)
+
+
 class UserOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

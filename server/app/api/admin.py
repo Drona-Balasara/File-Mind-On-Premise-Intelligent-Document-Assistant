@@ -1,8 +1,9 @@
 import uuid
+from datetime import UTC, datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -11,11 +12,12 @@ from app.api.deps import AdminUser, require_admin
 from app.audit import record
 from app.core.security import hash_password, new_token
 from app.db import SessionDep
-from app.models import Task, TaskStatus, User, Worker, WorkerState
+from app.models import RefreshToken, Role, Task, TaskStatus, User, Worker, WorkerState
 from app.schemas import (
     TaskOut,
     UserCreate,
     UserOut,
+    UserUpdate,
     WorkerCreate,
     WorkerOut,
     WorkerStateIn,
@@ -58,6 +60,49 @@ def create_user(
     )
     session.commit()
     session.refresh(user)
+    return UserOut.model_validate(user)
+
+
+@router.patch("/users/{user_id}")
+def update_user(
+    user_id: uuid.UUID, body: UserUpdate, request: Request, admin: AdminUser, session: SessionDep
+) -> UserOut:
+    """Change a user's role, turn their account off or on, or set a new password."""
+    user = _get_or_404(session, User, user_id)
+    if user.id == admin.id and (
+        (body.role is not None and body.role != Role.ADMIN) or body.is_active is False
+    ):
+        # Guards against locking the last way in; another admin can still do it.
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "You cannot remove your own admin role or turn yourself off"
+        )
+    detail: dict[str, object] = {}
+    if body.role is not None and body.role != user.role:
+        detail["role"] = {"from": user.role, "to": body.role}
+        user.role = body.role
+    if body.is_active is not None and body.is_active != user.is_active:
+        detail["is_active"] = body.is_active
+        user.is_active = body.is_active
+    if body.password is not None:
+        detail["password_reset"] = True  # never the password itself
+        user.password_hash = hash_password(body.password)
+    if detail.get("is_active") is False or "password_reset" in detail:
+        # Signed-in browsers lose their session at the next refresh, not only new logins.
+        session.execute(
+            update(RefreshToken)
+            .where(RefreshToken.user_id == user.id, RefreshToken.revoked_at.is_(None))
+            .values(revoked_at=datetime.now(UTC))
+        )
+    if detail:
+        record(
+            session,
+            "user.update",
+            request=request,
+            actor_id=admin.id,
+            target=str(user.id),
+            detail=detail,
+        )
+    session.commit()
     return UserOut.model_validate(user)
 
 

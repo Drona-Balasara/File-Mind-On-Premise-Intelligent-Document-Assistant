@@ -4,6 +4,7 @@ from sqlalchemy.exc import DBAPIError
 
 from app.models import AuditLog, Role
 from app.seed_admin import seed_admin
+from tests.conftest import PASSWORD
 
 USERS = "/api/admin/users"
 NEW = {"email": "bob@corp.lan", "password": "long enough password"}
@@ -61,3 +62,89 @@ def test_audit_log_is_append_only(db, sql):
     with pytest.raises(DBAPIError, match="append-only"):
         db.execute(text(sql))
     db.rollback()
+
+
+def _user_id(client, headers, email):
+    return next(u["id"] for u in client.get(USERS, headers=headers).json() if u["email"] == email)
+
+
+def test_admin_changes_role_and_turns_a_user_off_and_on(client, make_user, login, db):
+    make_user("root@corp.lan", Role.ADMIN)
+    make_user("ana@corp.lan")
+    root = login("root@corp.lan")
+    ana_id = _user_id(client, root, "ana@corp.lan")
+    ana = login("ana@corp.lan")
+
+    r = client.patch(f"{USERS}/{ana_id}", json={"role": "admin"}, headers=root)
+    assert (r.status_code, r.json()["role"]) == (200, "admin")
+    assert client.get(USERS, headers=ana).status_code == 200  # the role applies at once
+
+    r = client.patch(f"{USERS}/{ana_id}", json={"is_active": False}, headers=root)
+    assert r.json()["is_active"] is False
+    assert client.get("/api/auth/me", headers=ana).status_code == 401  # signed out at once
+    assert (
+        client.post(
+            "/api/auth/login", json={"email": "ana@corp.lan", "password": PASSWORD}
+        ).status_code
+        == 401
+    )
+
+    client.patch(f"{USERS}/{ana_id}", json={"is_active": True}, headers=root)
+    login("ana@corp.lan")
+    actions = [
+        (e.detail) for e in db.scalars(select(AuditLog).where(AuditLog.action == "user.update"))
+    ]
+    assert actions == [
+        {"role": {"from": "employee", "to": "admin"}},
+        {"is_active": False},
+        {"is_active": True},
+    ]
+
+
+def test_a_new_password_ends_the_users_sessions(client, make_user, login, db):
+    make_user("root@corp.lan", Role.ADMIN)
+    make_user("ana@corp.lan")
+    root = login("root@corp.lan")
+    ana_id = _user_id(client, root, "ana@corp.lan")
+    login("ana@corp.lan")  # the client now holds ana's refresh cookie
+
+    new = "a brand new password"
+    assert (
+        client.patch(f"{USERS}/{ana_id}", json={"password": new}, headers=root).status_code == 200
+    )
+    assert client.post("/api/auth/refresh").status_code == 401  # her session is over
+    assert (
+        client.post(
+            "/api/auth/login", json={"email": "ana@corp.lan", "password": PASSWORD}
+        ).status_code
+        == 401
+    )
+    login("ana@corp.lan", new)
+    [entry] = db.scalars(select(AuditLog).where(AuditLog.action == "user.update"))
+    assert entry.detail == {"password_reset": True}
+    assert new not in str(entry.detail)
+
+
+def test_an_admin_cannot_lock_themselves_out(client, make_user, login):
+    make_user("root@corp.lan", Role.ADMIN)
+    root = login("root@corp.lan")
+    me = _user_id(client, root, "root@corp.lan")
+    for body in ({"role": "employee"}, {"is_active": False}):
+        assert client.patch(f"{USERS}/{me}", json=body, headers=root).status_code == 409
+    assert (
+        client.patch(f"{USERS}/{me}", json={"password": "short"}, headers=root).status_code == 422
+    )
+    assert client.patch(f"{USERS}/{me}", json={"role": "boss"}, headers=root).status_code == 422
+    missing = "00000000-0000-0000-0000-000000000000"
+    assert (
+        client.patch(f"{USERS}/{missing}", json={"role": "admin"}, headers=root).status_code == 404
+    )
+
+
+def test_only_admins_edit_users(client, make_user, login):
+    make_user("root@corp.lan", Role.ADMIN)
+    make_user("ana@corp.lan")
+    root = login("root@corp.lan")
+    me = _user_id(client, root, "root@corp.lan")
+    ana = login("ana@corp.lan")
+    assert client.patch(f"{USERS}/{me}", json={"is_active": False}, headers=ana).status_code == 403

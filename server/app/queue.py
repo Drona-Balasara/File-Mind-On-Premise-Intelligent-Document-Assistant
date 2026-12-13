@@ -104,17 +104,29 @@ def claim_next(
     worker: Worker,
     capabilities: Iterable[Capability],
     lease: timedelta,
+    *,
+    defer: Iterable[str] = (),
+    grace: timedelta = timedelta(0),
 ) -> Task | None:
-    """Lease the most urgent queued task this worker can run, or return None."""
+    """Lease the most urgent queued task this worker can run, or return None.
+
+    defer: capabilities whose tasks this worker takes only once they waited grace, because a
+    stronger worker is free for them (see scheduling.py).
+    """
     if worker.state != WorkerState.ACTIVE:
         return None
     now = datetime.now(UTC)
     requeue_expired(session, now)
+    defer = list(defer)
     # SKIP LOCKED: concurrent claims pass over rows another transaction holds,
     # so no task is handed out twice and claimers never wait on each other.
     task = session.scalar(
         select(Task)
-        .where(Task.status == TaskStatus.QUEUED, Task.type.in_(list(capabilities)))
+        .where(
+            Task.status == TaskStatus.QUEUED,
+            Task.type.in_(list(capabilities)),
+            or_(Task.type.not_in(defer), Task.created_at < now - grace) if defer else true(),
+        )
         .order_by(Task.priority, Task.id)
         .limit(1)
         .with_for_update(skip_locked=True)

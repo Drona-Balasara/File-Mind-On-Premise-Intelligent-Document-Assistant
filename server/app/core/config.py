@@ -17,6 +17,9 @@ class Settings(BaseSettings):
     task_lease_seconds: int = 60
     # The admin pages show a worker offline once its heartbeats (every 15 s) stop this long.
     worker_offline_seconds: int = 30
+    # How long a new task waits for a clearly stronger idle worker before any worker that can
+    # run it may take it (see scheduling.py). 0 turns load-aware scheduling off.
+    schedule_grace_seconds: float = 3.0
     # Uploaded files, stored by sha256. Back this directory up with the database.
     storage_dir: Path = Path("data/files")
     max_upload_mb: int = 50

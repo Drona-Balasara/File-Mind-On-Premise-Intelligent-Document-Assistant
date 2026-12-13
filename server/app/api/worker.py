@@ -9,7 +9,7 @@ from fastapi.responses import FileResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app import answers, model_tags, queue, storage, summaries
+from app import answers, model_tags, queue, scheduling, storage, summaries
 from app.api.deps import CurrentWorker, SettingsDep
 from app.db import SessionDep
 from app.models import Capability, Chunk, Task, Worker
@@ -63,7 +63,10 @@ def claim(body: ClaimIn, worker: CurrentWorker, session: SessionDep, settings: S
         for c in body.capabilities
         if body.models is None or c not in needs or needs[c] in body.models
     ]
-    task = queue.claim_next(session, worker, capabilities, lease)
+    grace = timedelta(seconds=settings.schedule_grace_seconds)
+    online = timedelta(seconds=settings.worker_offline_seconds)
+    defer = scheduling.deferred(session, worker, capabilities, needs, online) if grace else set()
+    task = queue.claim_next(session, worker, capabilities, lease, defer=defer, grace=grace)
     session.commit()
     if task is None:
         return Response(status_code=status.HTTP_204_NO_CONTENT)

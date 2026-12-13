@@ -241,6 +241,18 @@ class QueryOut(BaseModel):
     finished_at: datetime | None
 
 
+class SummaryOut(BaseModel):
+    status: str  # pending, done or failed
+    summary: str | None
+    error: str | None
+    model: str | None
+    parts: int  # the pieces the document was cut into, summarized in parallel
+    parts_done: int
+    workers: int  # how many PCs summarized a piece
+    created_at: datetime
+    finished_at: datetime | None
+
+
 class ProgressIn(BaseModel):
     answer: str = Field(max_length=200_000)  # the whole answer so far, not a delta
 

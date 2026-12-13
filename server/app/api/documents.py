@@ -1,9 +1,10 @@
-"""Employee document API: upload, list, view and delete your own documents."""
+"""Employee document API: upload, list, view, summarize and delete your own documents."""
 
 import hashlib
 import logging
 import re
 import uuid
+from datetime import timedelta
 
 from fastapi import APIRouter, HTTPException, Request, Response, UploadFile, status
 from sqlalchemy import func, select
@@ -11,13 +12,22 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app import pipeline, storage
+from app import model_tags, pipeline, queue, storage, summaries
 from app.api.deps import CurrentUser, SettingsDep
 from app.audit import record
 from app.db import SessionDep
 from app.filetypes import sniff
-from app.models import Board, Document, Task, User
-from app.schemas import BoardIn, BoardOut, DocumentOut
+from app.models import (
+    Board,
+    Capability,
+    Document,
+    DocumentStatus,
+    Summary,
+    SummaryStatus,
+    Task,
+    User,
+)
+from app.schemas import BoardIn, BoardOut, DocumentOut, SummaryOut
 
 log = logging.getLogger(__name__)
 
@@ -102,6 +112,56 @@ def list_documents(user: CurrentUser, session: SessionDep) -> list[DocumentOut]:
 @router.get("/{document_id}")
 def get_document(document_id: uuid.UUID, user: CurrentUser, session: SessionDep) -> DocumentOut:
     return DocumentOut.model_validate(_own(session, user, document_id))
+
+
+def _summary_out(summary: Summary) -> SummaryOut:
+    first = [p for p in summary.parts if p["level"] == 0]
+    return SummaryOut(
+        status=summary.status,
+        summary=summary.summary,
+        error=summary.error,
+        model=summary.model,
+        parts=len(first),
+        parts_done=sum(p["text"] is not None for p in first),
+        workers=len({p["worker_id"] for p in summary.parts if p["worker_id"]}),
+        created_at=summary.created_at,
+        finished_at=summary.finished_at,
+    )
+
+
+@router.post("/{document_id}/summary", status_code=status.HTTP_202_ACCEPTED)
+def summarize(
+    document_id: uuid.UUID, user: CurrentUser, session: SessionDep, settings: SettingsDep
+) -> SummaryOut:
+    """Start a summary, replacing the last one. Its parts go to several workers at once."""
+    document = _own(session, user, document_id)
+    session.refresh(document, with_for_update=True)  # one start at a time per document
+    if document.status != DocumentStatus.READY:
+        raise HTTPException(status.HTTP_409_CONFLICT, "This document is not ready yet")
+    lease = timedelta(seconds=settings.task_lease_seconds)
+    model = model_tags.generation_model(session)
+    if not queue.worker_online(session, Capability.SUMMARIZE, lease, model):
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE, "No worker can summarize right now"
+        )
+    old = session.scalar(select(Summary).where(Summary.document_id == document.id))
+    if old is not None and old.status == SummaryStatus.PENDING:
+        raise HTTPException(status.HTTP_409_CONFLICT, "This document is already being summarized")
+    summary = summaries.start(session, document)
+    if summary is None:
+        raise HTTPException(status.HTTP_409_CONFLICT, "This document has no text to summarize")
+    session.commit()
+    session.refresh(summary)
+    return _summary_out(summary)
+
+
+@router.get("/{document_id}/summary")
+def get_summary(document_id: uuid.UUID, user: CurrentUser, session: SessionDep) -> SummaryOut:
+    document = _own(session, user, document_id)
+    summary = session.scalar(select(Summary).where(Summary.document_id == document.id))
+    if summary is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "This document has no summary yet")
+    return _summary_out(summary)
 
 
 @router.delete("/{document_id}", status_code=status.HTTP_204_NO_CONTENT)

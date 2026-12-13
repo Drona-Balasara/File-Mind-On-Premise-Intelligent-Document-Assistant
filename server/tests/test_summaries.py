@@ -1,0 +1,177 @@
+"""Summaries: a document is cut into parts that several workers summarize, then combined."""
+
+import pytest
+from sqlalchemy import select, update
+from test_queries import add_doc
+
+from app import summaries
+from app.models import Document, Role, Summary, Task
+
+CLAIM = "/api/worker/tasks/claim"
+
+
+@pytest.fixture
+def admin(make_user, login):
+    make_user("root@corp.lan", Role.ADMIN)
+    return login("root@corp.lan")
+
+
+@pytest.fixture
+def worker(client, admin):
+    def _new(name: str, models: list[str] | None = None, caps=("SUMMARIZE",)) -> dict[str, str]:
+        token = client.post("/api/admin/workers", json={"name": name}, headers=admin).json()
+        auth = {"Authorization": f"Bearer {token['token']}"}
+        metrics = {} if models is None else {"models": models}
+        body = {"capabilities": list(caps), "metrics": metrics}
+        assert client.post("/api/worker/heartbeat", json=body, headers=auth).status_code == 200
+        return auth
+
+    return _new
+
+
+@pytest.fixture
+def ana(make_user, login, db):
+    user = make_user("ana@corp.lan")
+    return user, login("ana@corp.lan")
+
+
+def url(doc) -> str:
+    return f"/api/documents/{doc.id}/summary"
+
+
+def claim(client, auth, models=None) -> dict | None:
+    body = {"capabilities": ["SUMMARIZE"], **({"models": models} if models else {})}
+    r = client.post(CLAIM, json=body, headers=auth)
+    return None if r.status_code == 204 else r.json()
+
+
+def user_text(client, auth, task) -> str:
+    r = client.get(f"/api/worker/tasks/{task['id']}/prompt", headers=auth)
+    assert r.status_code == 200, r.text
+    return r.json()["messages"][1]["content"]
+
+
+def finish(client, auth, task, text: str) -> None:
+    body = {"result": {"model": "qwen3.5:4b", "summary": text}}
+    r = client.post(f"/api/worker/tasks/{task['id']}/complete", json=body, headers=auth)
+    assert r.status_code == 204, r.text
+
+
+def test_parts_go_to_several_workers_and_are_combined(client, db, ana, worker):
+    user, headers = ana
+    # Six chunks of 5,000 characters: two per part, so three parts.
+    doc = add_doc(db, user, "report.pdf", [f"chunk {i} " + "x" * 4990 for i in range(6)])
+    gpu, mac = worker("gpu-pc"), worker("mac")
+
+    r = client.post(url(doc), headers=headers)
+    assert r.status_code == 202, r.text
+    assert r.json() | {"created_at": None} == {
+        "status": "pending",
+        "summary": None,
+        "error": None,
+        "model": None,
+        "parts": 3,
+        "parts_done": 0,
+        "workers": 0,
+        "created_at": None,
+        "finished_at": None,
+    }
+    assert client.post(url(doc), headers=headers).status_code == 409  # already running
+
+    first, second = claim(client, gpu), claim(client, mac)  # two PCs at once
+    assert set(first["payload"]) == {"summary_id", "part"}  # no document text in the queue
+    text = user_text(client, gpu, first)
+    assert text.startswith("Summarize this part") and "Pages 1-2:" in text
+    assert "chunk 0" in text and "chunk 1" in text and "chunk 2" not in text
+    finish(client, gpu, first, "Part one says A.")
+    finish(client, mac, second, "Part two says B.")
+    third = claim(client, gpu)
+    assert claim(client, mac) is None  # nothing to combine until every part is done
+    finish(client, gpu, third, "Part three says C.")
+    assert client.get(url(doc), headers=headers).json()["parts_done"] == 3
+
+    last = claim(client, mac)
+    text = user_text(client, mac, last)
+    assert text.startswith("These are summaries") and "at most 250 words" in text
+    assert text.index("Part one") < text.index("Part two") < text.index("Part three")
+    assert "Pages 5-6:\nPart three says C." in text
+    finish(client, mac, last, "The whole report: A, B and C.")
+
+    out = client.get(url(doc), headers=headers).json()
+    assert out["status"] == "done"
+    assert out["summary"] == "The whole report: A, B and C."
+    assert (out["model"], out["parts"], out["parts_done"], out["workers"]) == (
+        "qwen3.5:4b",
+        3,
+        3,
+        2,
+    )
+    results = db.scalars(select(Task.result).where(Task.type == "SUMMARIZE")).all()
+    assert all(set(r) == {"chars"} for r in results)  # part texts never stay in the queue
+
+
+def test_a_short_document_is_summarized_in_one_step(client, db, ana, worker):
+    user, headers = ana
+    doc = add_doc(db, user, "memo.txt", ["A short memo about lunch."])
+    gpu = worker("gpu-pc")
+    client.post(url(doc), headers=headers)
+    task = claim(client, gpu)
+    assert user_text(client, gpu, task).startswith("Summarize this document in at most 250")
+    finish(client, gpu, task, "A memo about lunch.")
+    assert client.get(url(doc), headers=headers).json()["summary"] == "A memo about lunch."
+    # Summarizing again replaces it.
+    assert client.post(url(doc), headers=headers).json()["status"] == "pending"
+    assert db.scalar(select(Summary.status).where(Summary.document_id == doc.id)) == "pending"
+
+
+def test_a_failed_part_fails_the_summary_until_an_admin_retries_it(client, db, ana, worker, admin):
+    user, headers = ana
+    doc = add_doc(db, user, "report.pdf", ["x" * 9000, "y" * 9000])  # two parts
+    gpu = worker("gpu-pc")
+    client.post(url(doc), headers=headers)
+    first, second = claim(client, gpu), claim(client, gpu)
+    body = {"error": "model crashed", "retryable": False}
+    client.post(f"/api/worker/tasks/{first['id']}/fail", json=body, headers=gpu)
+    out = client.get(url(doc), headers=headers).json()
+    assert out["status"] == "failed" and "Part 1 could not be summarized" in out["error"]
+    # The other part stops at once instead of keeping a GPU busy.
+    r = client.get(f"/api/worker/tasks/{second['id']}/prompt", headers=gpu)
+    assert r.status_code == 410
+
+    assert client.post(f"/api/admin/tasks/{first['id']}/retry", headers=admin).status_code == 200
+    assert client.get(url(doc), headers=headers).json()["status"] == "pending"
+
+
+def test_who_can_summarize_what(client, db, ana, worker, make_user, login):
+    user, headers = ana
+    doc = add_doc(db, user, "report.pdf", ["text"])
+    make_user("ben@corp.lan")
+    ben = login("ben@corp.lan")
+    assert client.post(url(doc), headers=headers).status_code == 503  # no worker yet
+    worker("gpu-pc")
+    assert client.post(url(doc), headers=ben).status_code == 404  # not his document
+    assert client.get(url(doc), headers=headers).status_code == 404  # no summary yet
+    db.execute(update(Document).where(Document.id == doc.id).values(status="processing"))
+    db.commit()
+    assert client.post(url(doc), headers=headers).status_code == 409  # still being read
+    empty = add_doc(db, user, "blank.pdf", [])
+    assert client.post(url(empty), headers=headers).status_code == 409  # no text
+
+
+def test_summaries_run_with_the_chosen_chat_model(client, db, ana, worker, admin):
+    user, headers = ana
+    doc = add_doc(db, user, "memo.txt", ["text"])
+    small = worker("small-pc", ["qwen3.5:4b"])
+    big = worker("big-pc", ["big:70b"], caps=("GENERATE", "SUMMARIZE"))
+    r = client.put("/api/admin/models/GENERATE", json={"tag": "big:70b"}, headers=admin)
+    assert r.status_code == 200
+    client.post(url(doc), headers=headers)
+    assert claim(client, small, ["qwen3.5:4b"]) is None  # lacks the chosen model
+    assert claim(client, big, ["big:70b"])["payload"]["model"] == "big:70b"
+
+
+def test_combining_always_converges():
+    # Summaries longer than a part still pair up, so every level halves the count.
+    big = ["s" * 9000] * 5
+    groups = summaries._group(big, len, at_least=2)
+    assert [len(g) for g in groups] == [2, 2, 1]

@@ -13,6 +13,7 @@ from app.core.config import get_settings
 from app.models import Capability, ModelConfig
 
 CONFIGURABLE = (Capability.GENERATE,)
+CHAT = (Capability.GENERATE, Capability.SUMMARIZE)  # both run the chat model
 
 
 def chosen(session: Session, capability: Capability) -> str | None:
@@ -28,5 +29,5 @@ def required(session: Session) -> dict[Capability, str]:
     """The model each capability's tasks must run with. A capability not listed takes any."""
     needs = {Capability.EMBED: get_settings().embedding_model}
     if model := generation_model(session):
-        needs[Capability.GENERATE] = model
+        needs.update(dict.fromkeys(CHAT, model))
     return needs

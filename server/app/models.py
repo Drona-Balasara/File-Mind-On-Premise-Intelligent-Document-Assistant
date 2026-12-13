@@ -282,6 +282,36 @@ class Board(Base):
     updated_at: Mapped[datetime] = mapped_column(server_default=func.now())
 
 
+class SummaryStatus(StrEnum):
+    PENDING = "pending"  # parts are being summarized, then combined
+    DONE = "done"
+    FAILED = "failed"
+
+
+class Summary(Base):
+    """A document's summary, written map-reduce by SUMMARIZE tasks (see summaries.py)."""
+
+    __tablename__ = "summaries"
+    __table_args__ = (
+        CheckConstraint("status IN ('pending', 'done', 'failed')", name="summaries_status_check"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, server_default=func.gen_random_uuid())
+    # One per document: summarizing again replaces it, with a new id.
+    document_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("documents.id", ondelete="CASCADE"), unique=True
+    )
+    status: Mapped[str] = mapped_column(Text, server_default=SummaryStatus.PENDING.value)
+    # One entry per SUMMARIZE task: {level, chunk_ids (level 0) or children, pages, final,
+    # text, worker_id}. Level 0 summarizes chunks; each next level combines the one below.
+    parts: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, server_default=text("'[]'::jsonb"))
+    summary: Mapped[str | None] = mapped_column(Text)
+    model: Mapped[str | None] = mapped_column(Text)  # the model that wrote the last step
+    error: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+    finished_at: Mapped[datetime | None]
+
+
 class ModelConfig(Base):
     """The model tag an admin chose for a capability. No row: the default (see model_tags.py)."""
 

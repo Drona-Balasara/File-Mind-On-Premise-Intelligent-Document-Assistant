@@ -8,7 +8,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app import answers, model_tags, pipeline, queue
+from app import answers, model_tags, pipeline, queue, summaries
 from app.api.deps import AdminUser, SettingsDep, require_admin
 from app.audit import record
 from app.core.security import hash_password, new_token
@@ -393,6 +393,7 @@ def retry_task(task_id: int, request: Request, admin: AdminUser, session: Sessio
     queue.retry_dead(task)
     pipeline.reopen(session, task)
     answers.reopen(session, task)
+    summaries.reopen(session, task)
     record(session, "task.retry", request=request, actor_id=admin.id, target=str(task.id))
     session.commit()
     return TaskOut.model_validate(task)

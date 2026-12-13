@@ -9,7 +9,7 @@ from fastapi.responses import FileResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app import answers, model_tags, queue, storage
+from app import answers, model_tags, queue, storage, summaries
 from app.api.deps import CurrentWorker, SettingsDep
 from app.db import SessionDep
 from app.models import Capability, Chunk, Task, Worker
@@ -68,8 +68,8 @@ def claim(body: ClaimIn, worker: CurrentWorker, session: SessionDep, settings: S
     if task is None:
         return Response(status_code=status.HTTP_204_NO_CONTENT)
     out = TaskOut.model_validate(task)
-    if task.type == Capability.GENERATE and Capability.GENERATE in needs:
-        # Named at claim, not when queued: a requeued or retried answer follows the admin's
+    if task.type in model_tags.CHAT and task.type in needs:
+        # Named at claim, not when queued: a requeued or retried task follows the admin's
         # current choice instead of waiting for a model no worker has any more.
         out.payload = {**out.payload, "model": needs[Capability.GENERATE]}
     return out
@@ -140,11 +140,17 @@ def task_prompt(
     session: SessionDep,
     max_chars: Annotated[int, Query(ge=4000, le=2_000_000)] = 24_000,
 ) -> dict[str, Any]:
-    """The LLM messages for a GENERATE task. Holders only: they contain document text.
+    """The LLM messages for a GENERATE or SUMMARIZE task. Holders only: they contain
+    document text.
 
     max_chars: the most prompt text the worker's model context can take.
     """
     task = _held(session, worker, task_id)
+    if task.type == Capability.SUMMARIZE:
+        summary = summaries.of_task(session, task)
+        if summary is None:
+            raise HTTPException(status.HTTP_410_GONE, "This summary is no longer being written")
+        return summaries.prompt(session, summary, task.payload["part"], max_chars)
     return answers.prompt(session, _query_of(session, task), max_chars)
 
 

@@ -144,8 +144,9 @@ export const getDocument = (id: string) => json<Doc>(`/api/documents/${id}`)
 /** Excalidraw elements; the server stores them as given, for the board's owner only. */
 export type Board = { elements: readonly object[]; updated_at: string | null }
 export const getBoard = (id: string) => json<Board>(`/api/documents/${id}/board`)
-export const saveBoard = (id: string, elements: readonly object[]) =>
-  json<Board>(`/api/documents/${id}/board`, { method: 'PUT', ...jsonBody({ elements }) })
+/** base: the version this edit started from; the server refuses it (409) if the board is newer. */
+export const saveBoard = (id: string, elements: readonly object[], base: string | null) =>
+  json<Board>(`/api/documents/${id}/board`, { method: 'PUT', ...jsonBody({ elements, base }) })
 
 /** Upload with progress: fetch cannot report upload progress, XMLHttpRequest can. */
 export function uploadDocument(file: File, onProgress: (fraction: number) => void): Promise<Doc> {

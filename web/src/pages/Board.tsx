@@ -6,6 +6,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router'
 import { type Board as BoardData, type Doc, getBoard, getDocument, saveBoard } from '../api'
 import { boardSaver, type SaveStatus } from '../boardSaver'
+import { Button } from '../ui/sketch'
 import './board.css'
 
 /** What "Sketch this answer" sends here: the note to drop on the board. */
@@ -42,7 +43,7 @@ export default function Board() {
   const [board, setBoard] = useState<BoardData | null>(null)
   const [error, setError] = useState('')
   const [saved, setSaved] = useState<SaveStatus>('saved')
-  const saver = useMemo(() => boardSaver((elements) => saveBoard(id, elements), setSaved), [id])
+  const saver = useMemo(() => boardSaver((elements, base) => saveBoard(id, elements, base), setSaved), [id])
   // "Sketch this answer" passes a note in the navigation state. Read it once: it is cleared
   // below, so a reload does not add it again.
   const [note] = useState(() => (location.state as { note?: SketchNote } | null)?.note)
@@ -52,7 +53,7 @@ export default function Board() {
     Promise.all([getDocument(id), getBoard(id)]).then(
       ([d, b]) => {
         if (stale) return
-        saver.loaded(b.elements)
+        saver.loaded(b.elements, b.updated_at)
         // The note goes into the initial scene: Excalidraw applies initialData after mount,
         // so anything added to the scene before that is lost.
         const elements = note ? [...b.elements, ...noteElements(note, b.elements as Elements)] : b.elements
@@ -98,9 +99,20 @@ export default function Board() {
       <div className="board-bar row">
         <Link to="/app/documents">Documents</Link>
         <h1 className="board-title">{doc.filename}</h1>
-        <span className="muted" role="status">
-          {saved === 'saving' ? 'Saving…' : saved === 'failed' ? 'Not saved: check your connection' : 'Saved'}
+        <span className={saved === 'conflict' ? 'error' : 'muted'} role="status">
+          {saved === 'saving'
+            ? 'Saving…'
+            : saved === 'failed'
+              ? 'Not saved: check your connection'
+              : saved === 'conflict'
+                ? 'Not saved: this board changed in another tab or on another PC.'
+                : 'Saved'}
         </span>
+        {saved === 'conflict' && (
+          <Button seed="board-reload" variant="primary" onClick={() => window.location.reload()}>
+            Reload the board
+          </Button>
+        )}
       </div>
       <div className="board-canvas">
         <Excalidraw

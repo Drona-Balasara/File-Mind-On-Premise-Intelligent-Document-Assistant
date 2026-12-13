@@ -1,19 +1,27 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { boardSaver, type SaveStatus } from './boardSaver'
 
+type Call = {
+  elements: readonly object[]
+  base: string | null
+  ok: (version?: string) => Promise<void>
+  fail: (status?: number) => Promise<void>
+}
+
 /** A save whose requests finish only when the test says so. */
 function fakeServer() {
-  const calls: { elements: readonly object[]; ok: () => Promise<void>; fail: () => Promise<void> }[] = []
-  const save = (elements: readonly object[]) =>
-    new Promise<void>((resolve, reject) => {
+  const calls: Call[] = []
+  const save = (elements: readonly object[], base: string | null) =>
+    new Promise<{ updated_at: string | null }>((resolve, reject) => {
       calls.push({
         elements,
-        ok: async () => {
-          resolve()
+        base,
+        ok: async (version = `v${calls.length}`) => {
+          resolve({ updated_at: version })
           await vi.advanceTimersByTimeAsync(0)
         },
-        fail: async () => {
-          reject(new Error('offline'))
+        fail: async (status = 0) => {
+          reject(Object.assign(new Error('offline'), { status }))
           await vi.advanceTimersByTimeAsync(0)
         },
       })
@@ -34,7 +42,7 @@ describe('boardSaver', () => {
   it('ignores changes that are not edits and saves an edit after a pause', async () => {
     const server = fakeServer()
     const saver = boardSaver(server.save, (s) => status.push(s))
-    saver.loaded(scene('a'))
+    saver.loaded(scene('a'), null)
     saver.change(scene('a')) // a selection or scroll: same scene
     expect(status).toEqual([])
 
@@ -90,5 +98,26 @@ describe('boardSaver', () => {
     expect(server.calls).toHaveLength(1)
     await server.calls[0].ok()
     expect(server.calls.at(-1)?.elements).toEqual(scene('old', 'note'))
+  })
+
+  it('builds each save on the last version, and stops when another tab saved first', async () => {
+    const server = fakeServer()
+    const saver = boardSaver(server.save, (s) => status.push(s))
+    saver.loaded(scene('a'), 'v-loaded')
+    saver.change(scene('a', 'b'))
+    await vi.advanceTimersByTimeAsync(1000)
+    await server.calls[0].ok('v-mine')
+    saver.change(scene('a', 'b', 'c'))
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(server.calls.map((c) => c.base)).toEqual(['v-loaded', 'v-mine'])
+
+    await server.calls[1].fail(409) // another tab saved in between
+    expect(status.at(-1)).toBe('conflict')
+    saver.change(scene('a', 'b', 'c', 'd'))
+    saver.now()
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(server.calls).toHaveLength(2) // never sent over the other tab's board
+    expect(status.at(-1)).toBe('conflict')
+    expect(saver.unsaved()).toBe(true) // so leaving the page still warns
   })
 })

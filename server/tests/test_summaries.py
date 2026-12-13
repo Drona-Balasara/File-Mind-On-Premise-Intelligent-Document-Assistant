@@ -152,6 +152,20 @@ def test_a_failed_part_fails_the_summary_until_an_admin_retries_it(client, db, a
     assert client.get(url(doc), headers=headers).json()["summary"] == "The whole report."
 
 
+def test_a_summary_with_no_part_left_to_run_can_start_again(client, db, ana, worker):
+    user, headers = ana
+    doc = add_doc(db, user, "memo.txt", ["A short memo about lunch."])
+    gpu = worker("gpu-pc")
+    client.post(url(doc), headers=headers)
+    assert client.post(url(doc), headers=headers).status_code == 409  # its part is queued
+    # Its part ended without finishing it, so it would stay pending for good.
+    db.execute(update(Task).where(Task.type == "SUMMARIZE").values(status="dead"))
+    db.commit()
+    assert client.post(url(doc), headers=headers).status_code == 202
+    finish(client, gpu, claim(client, gpu), "A memo about lunch.")
+    assert client.get(url(doc), headers=headers).json()["status"] == "done"
+
+
 def test_who_can_summarize_what(client, db, ana, worker, make_user, login):
     user, headers = ana
     doc = add_doc(db, user, "report.pdf", ["text"])

@@ -145,7 +145,12 @@ def summarize(
             status.HTTP_503_SERVICE_UNAVAILABLE, "No worker can summarize right now"
         )
     old = session.scalar(select(Summary).where(Summary.document_id == document.id))
-    if old is not None and old.status == SummaryStatus.PENDING:
+    # A pending summary with no part left to run never finishes: let it start again.
+    if (
+        old is not None
+        and old.status == SummaryStatus.PENDING
+        and summaries.in_progress(session, old)
+    ):
         raise HTTPException(status.HTTP_409_CONFLICT, "This document is already being summarized")
     summary = summaries.start(session, document)
     if summary is None:

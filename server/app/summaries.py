@@ -15,7 +15,7 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import Select, select
 from sqlalchemy.orm import Session
 
 from app import queue
@@ -98,6 +98,20 @@ def _enqueue(session: Session, summary: Summary, document_id: uuid.UUID, part: i
     )
 
 
+def _tasks(summary_id: str, *statuses: TaskStatus) -> Select[tuple[Task]]:
+    return select(Task).where(
+        Task.type == Capability.SUMMARIZE,
+        Task.status.in_(statuses),
+        Task.payload["summary_id"].astext == summary_id,
+    )
+
+
+def in_progress(session: Session, summary: Summary) -> bool:
+    """Whether a part of the summary is queued or running, so it may still finish."""
+    tasks = _tasks(str(summary.id), TaskStatus.QUEUED, TaskStatus.RUNNING)
+    return bool(session.scalar(select(tasks.exists())))
+
+
 def of_task(session: Session, task: Task) -> Summary | None:
     """The summary a SUMMARIZE task works on (row locked), if it is still being written."""
     summary_id = (task.payload or {}).get("summary_id")
@@ -150,14 +164,9 @@ def reopen(session: Session, task: Task) -> None:
     if task.type != Capability.SUMMARIZE:
         return
     summary_id = task.payload.get("summary_id")
-    ended = session.scalars(  # task rows are locked before the summary, as everywhere
-        select(Task)
-        .where(
-            Task.type == Capability.SUMMARIZE,
-            Task.status.in_([TaskStatus.DONE, TaskStatus.DEAD]),
-            Task.payload["summary_id"].astext == summary_id,
-        )
-        .with_for_update()
+    # Task rows are locked before the summary, as everywhere.
+    ended = session.scalars(
+        _tasks(summary_id, TaskStatus.DONE, TaskStatus.DEAD).with_for_update()
     ).all()
     summary = session.get(Summary, uuid.UUID(summary_id), with_for_update=True)
     if summary is None or summary.status != SummaryStatus.FAILED:

@@ -14,7 +14,8 @@ worker/, whose packages it uses:
     uv run python ../scripts/demo_lease_recovery.py --admin admin@example.com
 
 The password is asked for, or read from FILEMIND_DEMO_PASSWORD. Workers demo-a and demo-b are
-registered on the first run, and disabled again at the end. Their logs go to the temp folder.
+registered on the first run, and disabled again at the end. Their logs go to a new folder in
+the temp folder that only you can read.
 """
 
 import argparse
@@ -83,6 +84,9 @@ class Demo:
         r.raise_for_status()
         self.api.headers["Authorization"] = f"Bearer {r.json()['access_token']}"
         self.procs: list[subprocess.Popen] = []
+        # A new folder with a random name, readable only by you: on a shared PC nobody else can
+        # read the logs, or plant a link where a log will be written.
+        self.logs = Path(tempfile.mkdtemp(prefix="filemind-demo-"))
 
     def worker(self, name: str) -> dict:
         return next((w for w in self.get("/api/admin/workers") if w["name"] == name), {})
@@ -109,7 +113,7 @@ class Demo:
             "FILEMIND_WORKER_TOKEN": self.token(name),
             "FILEMIND_WORKER_CAPABILITIES": CAPABILITIES,
         }
-        log = Path(tempfile.gettempdir()) / f"filemind-{name}.log"
+        log = self.logs / f"{name}.log"
         proc = subprocess.Popen(
             [sys.executable, "-m", "filemind_worker"],
             cwd=WORKER_DIR,

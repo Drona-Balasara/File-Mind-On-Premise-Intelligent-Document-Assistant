@@ -61,7 +61,7 @@ export function Sketch<T extends ElementType = 'div'>(props: SketchProps<T>) {
 
 type ButtonProps = {
   seed: string
-  variant?: 'default' | 'primary' | 'quiet'
+  variant?: 'default' | 'primary' | 'quiet' | 'danger'
 } & ComponentPropsWithoutRef<'button'>
 
 export function Button({ seed, variant = 'default', className = '', type, ...rest }: ButtonProps) {

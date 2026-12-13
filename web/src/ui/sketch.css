@@ -54,6 +54,32 @@
   background: transparent;
 }
 
+.btn-danger,
+.btn-danger:hover:not(:disabled) {
+  background: var(--bad);
+}
+
+.btn-danger:hover:not(:disabled) {
+  filter: brightness(0.95);
+}
+
+/* The confirm box: an island floating over the page, which fades back to blank paper. */
+.confirm {
+  width: min(28rem, calc(100% - 2rem));
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+}
+
+.confirm::backdrop {
+  background: color-mix(in srgb, var(--canvas) 75%, transparent);
+}
+
+.confirm h2 {
+  margin: 0;
+}
+
 .btn:disabled {
   cursor: not-allowed;
   opacity: 0.55;

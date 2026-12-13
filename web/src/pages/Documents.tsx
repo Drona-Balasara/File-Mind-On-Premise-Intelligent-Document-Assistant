@@ -1,6 +1,7 @@
 import { type DragEvent, useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { type Doc, deleteDocument, listDocuments, uploadDocument } from '../api'
+import { Confirm } from '../ui/Confirm'
 import { Button, Island, Sketch } from '../ui/sketch'
 import './documents.css'
 
@@ -21,6 +22,7 @@ export function Documents() {
   const [docs, setDocs] = useState<Doc[] | null>(null)
   const [error, setError] = useState('')
   const [uploads, setUploads] = useState<Upload[]>([])
+  const [deleting, setDeleting] = useState<Doc | null>(null) // asking to confirm
   const [dragging, setDragging] = useState(false)
   const picker = useRef<HTMLInputElement>(null)
 
@@ -70,7 +72,7 @@ export function Documents() {
   }
 
   const remove = async (doc: Doc) => {
-    if (!confirm(`Delete "${doc.filename}"? Its passages leave your answers too.`)) return
+    setDeleting(null)
     try {
       await deleteDocument(doc.id)
       setDocs((all) => all?.filter((d) => d.id !== doc.id) ?? null)
@@ -170,7 +172,7 @@ export function Documents() {
                   seed={`delete-${d.id}`}
                   variant="quiet"
                   aria-label={`Delete ${d.filename}`}
-                  onClick={() => remove(d)}
+                  onClick={() => setDeleting(d)}
                 >
                   Delete
                 </Button>
@@ -179,6 +181,15 @@ export function Documents() {
           </ul>
         )}
       </Island>
+      <Confirm
+        open={deleting !== null}
+        title={`Delete ${deleting?.filename ?? 'this document'}?`}
+        confirmLabel="Delete"
+        onConfirm={() => deleting && remove(deleting)}
+        onCancel={() => setDeleting(null)}
+      >
+        This removes the file and its board. New answers no longer use it.
+      </Confirm>
     </div>
   )
 }

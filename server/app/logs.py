@@ -20,6 +20,14 @@ from app import metrics
 request_id: ContextVar[str | None] = ContextVar("request_id", default=None)
 _VALID_ID = re.compile(r"[A-Za-z0-9._-]{1,64}")  # nothing that could forge a log line
 _access = logging.getLogger("app.access")
+# Each idle worker claims every second, and an answer posts progress several times a second:
+# their successful calls would bury the rest. Errors on these routes still log at INFO.
+_QUIET = {
+    "/api/health",
+    "/api/worker/heartbeat",
+    "/api/worker/tasks/claim",
+    "/api/worker/tasks/{task_id}/progress",
+}
 
 
 class _RequestId(logging.Filter):
@@ -94,10 +102,11 @@ class RequestLog:
             await self.app(scope, receive, send_with_id)
         finally:
             seconds = time.perf_counter() - start
-            route = scope.get("route")  # set by the router: /api/documents/{document_id}
-            metrics.observe(scope["method"], getattr(route, "path", None), status, seconds)
+            route = getattr(scope.get("route"), "path", None)  # /api/documents/{document_id}
+            metrics.observe(scope["method"], route, status, seconds)
             # The path only: query strings can hold what people searched for.
-            _access.info(
+            _access.log(
+                logging.DEBUG if status < 400 and route in _QUIET else logging.INFO,
                 "%s %s %s",
                 scope["method"],
                 scope["path"],

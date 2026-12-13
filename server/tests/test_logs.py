@@ -25,10 +25,23 @@ def test_log_lines_are_json_with_the_request_id(client):
     access = logging.getLogger("app.access")
     access.addHandler(handler)
     try:
-        client.get("/api/health", headers={"X-Request-ID": "req-1"})
+        client.get("/api/documents", headers={"X-Request-ID": "req-1"})  # 401: no token
     finally:
         access.removeHandler(handler)
     line = json.loads(out.getvalue().splitlines()[-1])
     assert line["request_id"] == "req-1"
-    assert (line["method"], line["path"], line["status"]) == ("GET", "/api/health", 200)
-    assert line["message"] == "GET /api/health 200" and line["ms"] >= 0
+    assert (line["method"], line["path"], line["status"]) == ("GET", "/api/documents", 401)
+    assert line["message"] == "GET /api/documents 401" and line["ms"] >= 0
+
+
+def test_polling_logs_only_its_errors(client, caplog):
+    caplog.set_level(logging.DEBUG, logger="app.access")
+    client.get("/api/health")  # Docker's health check
+    client.post("/api/worker/heartbeat", json={})  # no token: 401
+    client.get("/api/documents")  # no token: 401
+    levels = {r.getMessage(): r.levelno for r in caplog.records if r.name == "app.access"}
+    assert levels == {
+        "GET /api/health 200": logging.DEBUG,
+        "POST /api/worker/heartbeat 401": logging.INFO,
+        "GET /api/documents 401": logging.INFO,
+    }

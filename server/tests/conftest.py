@@ -91,3 +91,19 @@ def login(client: TestClient):
         return {"Authorization": f"Bearer {r.json()['access_token']}"}
 
     return _login
+
+
+@pytest.fixture
+def register(client, make_user, login):
+    """Register a worker through the admin API; it says it can GENERATE."""
+    make_user("root@corp.lan", Role.ADMIN)
+    admin = login("root@corp.lan")
+
+    def _new(name: str, caps=("GENERATE",)) -> dict[str, str]:
+        token = client.post("/api/admin/workers", json={"name": name}, headers=admin).json()
+        auth = {"Authorization": f"Bearer {token['token']}"}
+        client.post("/api/worker/heartbeat", json={"capabilities": list(caps)}, headers=auth)
+        return auth
+
+    _new.admin = admin
+    return _new

@@ -25,28 +25,25 @@ _hits: defaultdict[tuple[Action, uuid.UUID], deque[float]] = defaultdict(deque)
 _lock = threading.Lock()  # sync routes run in a thread pool
 
 
-def _check(action: Action, user_id: uuid.UUID, per_minute: int) -> None:
-    if per_minute <= 0:
-        return
-    now = time.monotonic()
-    with _lock:
-        hits = _hits[(action, user_id)]
-        while hits and hits[0] <= now - WINDOW:
-            hits.popleft()
-        if len(hits) >= per_minute:
-            wait = math.ceil(hits[0] + WINDOW - now)
-            raise HTTPException(
-                status.HTTP_429_TOO_MANY_REQUESTS,
-                f"Too many {action} in a minute. Try again in {wait} s.",
-                headers={"Retry-After": str(wait)},
-            )
-        hits.append(now)
-
-
 def per_minute(action: Action) -> params.Depends:
     """A route dependency that allows each user the configured number of `action` a minute."""
 
     def check(user: CurrentUser, settings: SettingsDep) -> None:
-        _check(action, user.id, getattr(settings, f"rate_{action}_per_minute"))
+        limit = getattr(settings, f"rate_{action}_per_minute")
+        if limit <= 0:
+            return
+        now = time.monotonic()
+        with _lock:
+            hits = _hits[(action, user.id)]
+            while hits and hits[0] <= now - WINDOW:
+                hits.popleft()
+            if len(hits) >= limit:
+                wait = math.ceil(hits[0] + WINDOW - now)
+                raise HTTPException(
+                    status.HTTP_429_TOO_MANY_REQUESTS,
+                    f"Too many {action} in a minute. Try again in {wait} s.",
+                    headers={"Retry-After": str(wait)},
+                )
+            hits.append(now)
 
     return Depends(check)

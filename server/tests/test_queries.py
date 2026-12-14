@@ -11,7 +11,7 @@ from app.answers import NOT_FOUND
 from app.core.config import get_settings
 from app.core.security import new_token
 from app.main import app
-from app.models import Capability, Chunk, Document, Query, Role, Task, User
+from app.models import Capability, Chunk, Document, Query, Task, User
 
 QUERIES = "/api/queries"
 
@@ -20,22 +20,6 @@ QUERIES = "/api/queries"
 def ana(make_user, login):
     make_user("ana@corp.lan")
     return login("ana@corp.lan")
-
-
-@pytest.fixture
-def register(client, make_user, login):
-    """Register a worker through the admin API; it says it can GENERATE."""
-    make_user("root@corp.lan", Role.ADMIN)
-    admin = login("root@corp.lan")
-
-    def _new(name: str, caps=("GENERATE",)) -> dict[str, str]:
-        token = client.post("/api/admin/workers", json={"name": name}, headers=admin).json()
-        auth = {"Authorization": f"Bearer {token['token']}"}
-        client.post("/api/worker/heartbeat", json={"capabilities": list(caps)}, headers=auth)
-        return auth
-
-    _new.admin = admin
-    return _new
 
 
 def add_doc(db, owner: User, filename: str, texts: list[str]) -> Document:

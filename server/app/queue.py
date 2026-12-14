@@ -9,7 +9,7 @@ from collections.abc import Callable, Iterable
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import ColumnElement, case, exists, or_, select, true, update
+from sqlalchemy import ColumnElement, Row, case, exists, func, or_, select, true, update
 from sqlalchemy.orm import Session
 
 from app.models import Capability, Task, TaskStatus, Worker, WorkerState
@@ -226,3 +226,12 @@ def worker_online(
             )
         )
     )
+
+
+def unsettled(session: Session) -> list[Row]:
+    """Queued, running and dead tasks: (type, status, count, oldest created_at) per pair."""
+    return session.execute(
+        select(Task.type, Task.status, func.count(), func.min(Task.created_at))
+        .where(Task.status.in_([TaskStatus.QUEUED, TaskStatus.RUNNING, TaskStatus.DEAD]))
+        .group_by(Task.type, Task.status)
+    ).all()

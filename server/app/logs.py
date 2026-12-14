@@ -13,6 +13,7 @@ import uuid
 from contextvars import ContextVar
 from datetime import UTC, datetime
 
+from starlette.responses import PlainTextResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app import metrics
@@ -39,8 +40,12 @@ class _RequestId(logging.Filter):
 
 class JsonFormatter(logging.Formatter):
     # Attributes every LogRecord has; anything else was passed with extra= and is logged too.
-    _SKIP = set(vars(logging.makeLogRecord({}))) | {"message", "asctime", "request_id"}
-    _SKIP.add("color_message")  # uvicorn's copy of the message with terminal colours
+    _SKIP = set(vars(logging.makeLogRecord({}))) | {
+        "message",
+        "asctime",
+        "request_id",
+        "color_message",  # uvicorn's copy of the message with terminal colours
+    }
 
     def format(self, record: logging.LogRecord) -> str:
         line = {
@@ -109,11 +114,7 @@ class RequestLog:
         except Exception:
             _log.exception("Unhandled error in %s %s", scope["method"], scope["path"])
             if not started:  # else the client sees the response cut short
-                headers = [(b"content-type", b"text/plain; charset=utf-8")]
-                await send_with_id(
-                    {"type": "http.response.start", "status": 500, "headers": headers}
-                )
-                await send_with_id({"type": "http.response.body", "body": b"Internal Server Error"})
+                await PlainTextResponse("Internal Server Error", 500)(scope, receive, send_with_id)
         finally:
             seconds = time.perf_counter() - start
             route = getattr(scope.get("route"), "path", None)  # /api/documents/{document_id}

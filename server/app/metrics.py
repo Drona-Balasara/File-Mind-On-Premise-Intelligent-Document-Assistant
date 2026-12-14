@@ -7,16 +7,14 @@ restart (Prometheus' rate() allows for that); the rest is read from the database
 
 import hmac
 from datetime import UTC, datetime, timedelta
-from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Response, status
-from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from fastapi import APIRouter, HTTPException, Response, status
 from prometheus_client import CONTENT_TYPE_LATEST, Counter, Gauge, Histogram, generate_latest
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app import queue
-from app.api.deps import SettingsDep
+from app.api.deps import BearerCreds, SettingsDep
 from app.db import SessionDep
 from app.models import Document, Task, TaskStatus, Worker, WorkerState
 
@@ -35,7 +33,6 @@ WORKERS = Gauge("filemind_workers", "Registered workers by status", ["status"])
 DOCUMENTS = Gauge("filemind_documents", "Documents by status", ["status"])
 
 router = APIRouter(tags=["metrics"])
-_bearer = HTTPBearer(auto_error=False)
 
 
 def observe(method: str, route: str | None, status_code: int, seconds: float) -> None:
@@ -53,18 +50,11 @@ def _finished(session: Session, task: Task) -> None:
 def _read(session: Session, offline_after: timedelta) -> None:
     now = datetime.now(UTC)
     TASKS.clear()
-    open_tasks = select(Task.type, Task.status, func.count(), func.min(Task.created_at))
-    rows = session.execute(
-        open_tasks.where(
-            Task.status.in_([TaskStatus.QUEUED, TaskStatus.RUNNING, TaskStatus.DEAD])
-        ).group_by(Task.type, Task.status)
-    ).all()
     OLDEST.clear()
-    for type_, status_, count, oldest in rows:
+    for type_, status_, count, oldest in queue.unsettled(session):
         TASKS.labels(type_, status_).set(count)
         if status_ == TaskStatus.QUEUED:
             OLDEST.labels(type_).set((now - oldest).total_seconds())
-    WORKERS.clear()
     counts = dict.fromkeys(["online", "offline", "draining", "disabled"], 0)
     for state, beat in session.execute(select(Worker.state, Worker.last_heartbeat)).all():
         if state != WorkerState.ACTIVE:
@@ -84,7 +74,7 @@ def _read(session: Session, offline_after: timedelta) -> None:
 def metrics(
     session: SessionDep,
     settings: SettingsDep,
-    creds: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)],
+    creds: BearerCreds,
 ) -> Response:
     token = settings.metrics_token
     if not token:

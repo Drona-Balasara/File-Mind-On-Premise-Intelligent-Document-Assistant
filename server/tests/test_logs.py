@@ -3,6 +3,7 @@
 import io
 import json
 import logging
+from contextlib import contextmanager
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -20,17 +21,23 @@ def test_each_request_gets_an_id_back(client):
     assert forged.headers["x-request-id"] != 'x" level=ERROR'  # but never one that forges lines
 
 
-def test_log_lines_are_json_with_the_request_id(client):
+@contextmanager
+def json_lines(logger: str):
+    """What `logger` writes while the block runs, as logs.setup formats it."""
     out = io.StringIO()
     handler = logging.StreamHandler(out)
-    handler.addFilter(logs._RequestId())  # as logs.setup builds it
+    handler.addFilter(logs._RequestId())
     handler.setFormatter(logs.JsonFormatter())
-    access = logging.getLogger("app.access")
-    access.addHandler(handler)
+    logging.getLogger(logger).addHandler(handler)
     try:
-        client.get("/api/documents", headers={"X-Request-ID": "req-1"})  # 401: no token
+        yield out
     finally:
-        access.removeHandler(handler)
+        logging.getLogger(logger).removeHandler(handler)
+
+
+def test_log_lines_are_json_with_the_request_id(client):
+    with json_lines("app.access") as out:
+        client.get("/api/documents", headers={"X-Request-ID": "req-1"})  # 401: no token
     line = json.loads(out.getvalue().splitlines()[-1])
     assert line["request_id"] == "req-1"
     assert (line["method"], line["path"], line["status"]) == ("GET", "/api/documents", 401)
@@ -58,16 +65,8 @@ def test_an_unhandled_error_keeps_its_request_id():
     def boom() -> None:
         raise RuntimeError("boom")
 
-    out = io.StringIO()
-    handler = logging.StreamHandler(out)
-    handler.addFilter(logs._RequestId())
-    handler.setFormatter(logs.JsonFormatter())
-    errors = logging.getLogger("app.logs")
-    errors.addHandler(handler)
-    try:
+    with json_lines("app.logs") as out:
         r = TestClient(app).get("/boom", headers={"X-Request-ID": "req-9"})
-    finally:
-        errors.removeHandler(handler)
     assert (r.status_code, r.headers["x-request-id"]) == (500, "req-9")
     line = json.loads(out.getvalue())
     assert line["request_id"] == "req-9" and "RuntimeError: boom" in line["error"]

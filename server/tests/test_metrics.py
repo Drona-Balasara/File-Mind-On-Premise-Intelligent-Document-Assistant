@@ -3,7 +3,6 @@
 import re
 
 from app.core.config import get_settings
-from app.models import Role
 
 TOKEN = "scrape-me-" + "x" * 20
 
@@ -23,14 +22,13 @@ def test_metrics_need_their_token(client, monkeypatch):
     assert client.get("/metrics", headers={"Authorization": f"Bearer {TOKEN}"}).status_code == 200
 
 
-def test_metrics_show_the_queue_workers_and_requests(client, make_user, login, monkeypatch):
+def test_metrics_show_the_queue_workers_and_requests(
+    client, make_user, login, register, monkeypatch
+):
     monkeypatch.setattr(get_settings(), "metrics_token", TOKEN)
-    make_user("root@corp.lan", Role.ADMIN)
+    register("pc-1", caps=("EXTRACT",))
     make_user("ana@corp.lan")
-    admin, ana = login("root@corp.lan"), login("ana@corp.lan")
-    token = client.post("/api/admin/workers", json={"name": "pc-1"}, headers=admin).json()["token"]
-    beat = {"capabilities": ["EXTRACT"], "metrics": {}}
-    client.post("/api/worker/heartbeat", json=beat, headers={"Authorization": f"Bearer {token}"})
+    ana = login("ana@corp.lan")
     client.post("/api/documents", files={"file": ("a.txt", b"hello")}, headers=ana)
     client.get("/api/documents/00000000-0000-0000-0000-000000000000", headers=ana)
     client.get("/wp-login.php")  # a scanner's path

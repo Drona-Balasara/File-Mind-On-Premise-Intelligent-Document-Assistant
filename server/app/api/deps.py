@@ -11,13 +11,13 @@ from app.db import SessionDep
 from app.models import Role, User, Worker, WorkerState
 
 SettingsDep = Annotated[Settings, Depends(get_settings)]
-_bearer = HTTPBearer(auto_error=False)
+BearerCreds = Annotated[HTTPAuthorizationCredentials | None, Depends(HTTPBearer(auto_error=False))]
 
 
 def get_current_user(
     session: SessionDep,
     settings: SettingsDep,
-    creds: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)],
+    creds: BearerCreds,
 ) -> User:
     claims = decode_access_token(creds.credentials, settings.jwt_secret) if creds else None
     user = session.get(User, claims[0]) if claims else None
@@ -51,7 +51,7 @@ AdminUser = Annotated[User, Depends(require_admin)]
 
 def get_current_worker(
     session: SessionDep,
-    creds: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)],
+    creds: BearerCreds,
 ) -> Worker:
     worker = (
         session.scalar(select(Worker).where(Worker.token_hash == hash_token(creds.credentials)))

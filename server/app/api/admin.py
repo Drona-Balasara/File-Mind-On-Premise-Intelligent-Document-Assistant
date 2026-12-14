@@ -166,12 +166,7 @@ def stats(session: SessionDep, settings: SettingsDep) -> StatsOut:
     seen_since = now - timedelta(seconds=settings.worker_offline_seconds)
 
     queue_now = {c: QueueCount(type=c) for c in Capability}
-    open_statuses = (TaskStatus.QUEUED, TaskStatus.RUNNING, TaskStatus.DEAD)
-    for type_, status_, n in session.execute(
-        select(Task.type, Task.status, func.count())
-        .where(Task.status.in_(open_statuses))
-        .group_by(Task.type, Task.status)
-    ):
+    for type_, status_, n, _ in queue.unsettled(session):
         setattr(queue_now[Capability(type_)], status_, n)
 
     # Up to `now` only: a worker can finish a task after it was read, which would be hour -1.

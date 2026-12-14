@@ -24,8 +24,10 @@ backup)
     pg_dump --format=custom --file="$dir/db.dump"
     # tar exits 1 when files change or go while it reads them, as uploads and deletes do on a
     # server in use. The archive is still whole. 2 is a real error, such as a full disk.
-    tar -czf "$dir/files.tar.gz" -C /data/files . || [ $? -eq 1 ]
-    tar -czf "$dir/caddy.tar.gz" -C /data/caddy . || [ $? -eq 1 ]
+    # gzip -1: most files are PDFs, Word files and scans, which are compressed already.
+    for part in files caddy; do
+        tar -I 'gzip -1' -cf "$dir/$part.tar.gz" -C "/data/$part" . || [ $? -eq 1 ]
+    done
     mv "$dir" "/backups/$name"
     echo "Backed up to deploy/backups/$name"
     ;;
@@ -45,10 +47,10 @@ restore)
     fi
     pg_restore --clean --if-exists --no-owner --single-transaction --exit-on-error \
         --dbname="$PGDATABASE" "$dir/db.dump"
-    find /data/files -mindepth 1 -delete
-    tar -xzf "$dir/files.tar.gz" -C /data/files
-    find /data/caddy -mindepth 1 -delete
-    tar -xzf "$dir/caddy.tar.gz" -C /data/caddy
+    for part in files caddy; do
+        find "/data/$part" -mindepth 1 -delete
+        tar -xzf "$dir/$part.tar.gz" -C "/data/$part"
+    done
     echo "Restored $name. Start the server: docker compose -f deploy/compose.yaml up -d"
     ;;
 *)

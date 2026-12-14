@@ -21,10 +21,8 @@
 
 	# The API, and the metrics a scraper reads with its token. Answers stream as they are
 	# written: Caddy flushes event streams at once.
-	handle /api/* {
-		reverse_proxy api:8000
-	}
-	handle /metrics {
+	@api path /api/* /metrics
+	handle @api {
 		reverse_proxy api:8000
 	}
 

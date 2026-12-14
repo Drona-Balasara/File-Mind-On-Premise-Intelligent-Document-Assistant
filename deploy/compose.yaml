@@ -6,7 +6,7 @@ name: filemind
 
 services:
   db:
-    image: pgvector/pgvector:1.0.0-pg18
+    image: &postgres pgvector/pgvector:1.0.0-pg18
     restart: unless-stopped
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-filemind}
@@ -35,7 +35,6 @@ services:
       FILEMIND_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-filemind}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-filemind}
       # Unset, the API refuses to start and says why: it needs 32 characters or more.
       FILEMIND_JWT_SECRET: ${FILEMIND_JWT_SECRET:-}
-      FILEMIND_METRICS_TOKEN: ${FILEMIND_METRICS_TOKEN:-}
       FILEMIND_LOG_JSON: "true"
     volumes:
       - files:/data/files
@@ -61,7 +60,7 @@ services:
 
   # Back up or restore the database, files and certificate authority: see backup.sh.
   backup:
-    image: pgvector/pgvector:1.0.0-pg18 # the database's own pg_dump
+    image: *postgres # the database's own pg_dump
     profiles: [tools] # runs only when asked for
     entrypoint: ["sh", "/backup.sh"]
     environment:

@@ -7,19 +7,19 @@ COPY --from=uv /uv /bin/uv
 # Compile bytecode once here, not at each start. Copy files, since the cache is a mount.
 ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never
 WORKDIR /app
-# Dependencies first: their layer stays cached while only the app's code changes.
 COPY pyproject.toml uv.lock ./
 RUN --mount=type=cache,target=/root/.cache/uv uv sync --locked --no-dev --no-install-project
-COPY alembic.ini ./
-COPY migrations ./migrations
-COPY app ./app
 
 FROM python:3.12.16-slim-trixie
 RUN useradd --system --uid 10001 --no-create-home filemind \
     && mkdir -p /data/files && chown filemind /data/files
-# Owned by root: the server can read its code but not change it.
-COPY --from=build /app /app
 WORKDIR /app
+# Owned by root: the server can read its code but not change it. The dependencies get their
+# own layer, which stays cached while only the app's code changes.
+COPY --from=build /app/.venv .venv
+COPY alembic.ini ./
+COPY migrations migrations
+COPY app app
 ENV PATH=/app/.venv/bin:$PATH \
     PYTHONUNBUFFERED=1 \
     FILEMIND_STORAGE_DIR=/data/files

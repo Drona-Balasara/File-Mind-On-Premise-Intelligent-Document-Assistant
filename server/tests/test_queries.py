@@ -6,6 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import delete, select
 
+from app import answers
 from app.answers import NOT_FOUND
 from app.core.config import get_settings
 from app.core.security import new_token
@@ -284,6 +285,22 @@ def test_prompt_drops_the_weakest_sources_that_do_not_fit(client, db, ana, regis
         headers=holder,
     )
     ask_until_timeout.join(10)
+
+
+def test_prompt_skips_a_source_too_long_and_keeps_shorter_ones_after_it(db, ana):
+    owner = db.scalar(select(User).where(User.email == "ana@corp.lan"))
+    doc = add_doc(db, owner, "a.pdf", ["first source", "x" * 6000, "third source"])
+    chunks = db.scalars(
+        select(Chunk).where(Chunk.document_id == doc.id).order_by(Chunk.chunk_index)
+    ).all()
+    sources = [
+        {"n": n, "chunk_id": c.id, "filename": "a.pdf", "page_start": n, "page_end": n}
+        for n, c in enumerate(chunks, 1)
+    ]
+    messages = answers.prompt(db, Query(question="q?", sources=sources), 5000)["messages"]
+    content = messages[1]["content"]
+    assert "[1] a.pdf" in content and "[3] a.pdf" in content
+    assert "[2] a.pdf" not in content
 
 
 def test_question_must_not_be_empty(client, ana, register):

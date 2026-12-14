@@ -199,7 +199,9 @@ def delete_document(
     session.commit()
     if not still_used:
         # shortcut: a concurrent upload of the same bytes by someone else can lose its file
-        # here; a storage sweep that skips referenced hashes fixes it (v1.0 backup work).
+        # here, and a failed delete leaves a file no document uses. If a worker ever gets 404
+        # for a document's file, or the files volume outgrows the library, add a sweep that
+        # removes files no document names and older than a day, so uploads in flight survive.
         try:
             storage.delete(settings.storage_dir, sha256)
         except OSError:  # e.g. Windows: a worker is still downloading it. The delete stands.

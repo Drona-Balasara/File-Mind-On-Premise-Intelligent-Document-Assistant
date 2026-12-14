@@ -93,8 +93,8 @@ def prompt(session: Session, query: Query, max_chars: int) -> dict:
     """The chat messages for the LLM: the numbered sources, then the question.
 
     max_chars is the worker's budget for the whole prompt, from its context size. Sources are
-    added best first while they fit, so a small context drops the weakest sources whole,
-    instead of the model silently losing the system prompt and the first sources.
+    added best first. One that does not fit is left out whole, and shorter ones after it can
+    still get in, instead of the model silently losing the system prompt and the first sources.
     """
     ids = [s["chunk_id"] for s in query.sources]
     texts = dict(session.execute(select(Chunk.id, Chunk.text).where(Chunk.id.in_(ids))).all())
@@ -110,7 +110,7 @@ def prompt(session: Session, query: Query, max_chars: int) -> dict:
             continue
         block = f"[{s['n']}] {s['filename']}, {pages}:\n{texts[s['chunk_id']]}"
         if len(block) + 2 > room:
-            break
+            continue
         blocks.append(block)
         room -= len(block) + 2
     user = "Sources:\n\n" + "\n\n".join(blocks) + question

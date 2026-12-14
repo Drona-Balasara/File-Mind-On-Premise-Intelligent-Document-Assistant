@@ -2,7 +2,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Annotated
 
 from fastapi import APIRouter, Cookie, HTTPException, Request, Response, status
-from sqlalchemy import func, select, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
 
 from app.api.deps import CurrentUser, SettingsDep
@@ -40,12 +40,13 @@ def _unauthorized(detail: str) -> HTTPException:
 def _issue_tokens(session: Session, response: Response, settings: Settings, user: User) -> TokenOut:
     raw, token_hash = new_token()
     days = settings.refresh_token_days
+    now = datetime.now(UTC)
+    # Each refresh adds a row: drop this user's expired ones, which /refresh refuses anyway.
+    session.execute(
+        delete(RefreshToken).where(RefreshToken.user_id == user.id, RefreshToken.expires_at <= now)
+    )
     session.add(
-        RefreshToken(
-            user_id=user.id,
-            token_hash=token_hash,
-            expires_at=datetime.now(UTC) + timedelta(days=days),
-        )
+        RefreshToken(user_id=user.id, token_hash=token_hash, expires_at=now + timedelta(days=days))
     )
     response.set_cookie(
         COOKIE,

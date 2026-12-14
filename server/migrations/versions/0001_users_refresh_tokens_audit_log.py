@@ -58,7 +58,9 @@ def upgrade() -> None:
     op.create_index("ix_audit_log_at", "audit_log", ["at"])
     op.create_index("ix_audit_log_actor_id", "audit_log", ["actor_id"])
 
-    # shortcut: TRUNCATE is still allowed (tests use it); revoke it from the app role in v1.0.
+    # shortcut: TRUNCATE skips this trigger (the tests use it), and the app's role owns the
+    # table, so revoking TRUNCATE would not stop a server that is taken over. When the log
+    # must hold up against that, run the app as a role that does not own its tables.
     op.execute(
         """
         CREATE FUNCTION audit_log_append_only() RETURNS trigger LANGUAGE plpgsql AS $$

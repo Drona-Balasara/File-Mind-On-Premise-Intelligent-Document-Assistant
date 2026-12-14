@@ -1,7 +1,7 @@
 import uuid
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 
 from app.api.auth import COOKIE, MAX_FAILS_PER_EMAIL
 from app.core.config import get_settings
@@ -84,6 +84,16 @@ def test_refresh_rotates_the_token(client, make_user, login):
     assert second and second != first
     headers = {"Authorization": f"Bearer {r.json()['access_token']}"}
     assert client.get(ME, headers=headers).status_code == 200
+
+
+def test_signing_in_deletes_the_users_expired_refresh_tokens(client, make_user, login, db):
+    make_user("ana@corp.lan")
+    login("ana@corp.lan")
+    db.execute(update(RefreshToken).values(expires_at=datetime.now(UTC) - timedelta(seconds=1)))
+    db.commit()
+    assert client.post("/api/auth/refresh").status_code == 401  # expired
+    login("ana@corp.lan")  # the browser still sends the expired cookie
+    assert db.scalar(select(func.count()).select_from(RefreshToken)) == 1  # only the new one
 
 
 def test_reused_refresh_token_revokes_the_whole_family(client, make_user, login, db):

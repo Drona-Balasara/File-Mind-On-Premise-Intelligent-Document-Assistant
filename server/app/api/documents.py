@@ -1,7 +1,7 @@
 """Employee document API: upload, list, view, summarize and delete your own documents."""
 
-import hashlib
 import logging
+import os
 import re
 import uuid
 from datetime import timedelta
@@ -58,28 +58,28 @@ def upload(
     session: SessionDep,
     settings: SettingsDep,
 ) -> DocumentOut:
-    limit = settings.max_upload_mb * 2**20
-    data = file.file.read(limit + 1)
-    if len(data) > limit:
+    # Starlette has spooled the upload to a temporary file: read it from there, never whole
+    # into memory, or a few large uploads at once could take gigabytes.
+    size = file.file.seek(0, os.SEEK_END)
+    if size > settings.max_upload_mb * 2**20:
         raise HTTPException(
             status.HTTP_413_CONTENT_TOO_LARGE, f"Files over {settings.max_upload_mb} MB are refused"
         )
     filename = re.split(r"[\\/]", file.filename or "")[-1][:255] or "upload"
-    kind = sniff(data, filename)
+    kind = sniff(file.file, filename)
     if kind is None:
         raise HTTPException(
             status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
             "Supported files: PDF, Word (.docx), text, Markdown, CSV, PNG, JPEG, TIFF",
         )
 
-    sha256 = hashlib.sha256(data).hexdigest()
+    sha256 = storage.save(settings.storage_dir, file.file)  # a file already stored stays as is
     if (document := _existing(session, user, sha256)) is not None:
         response.status_code = status.HTTP_200_OK  # same file again: no new document
         return DocumentOut.model_validate(document)
 
-    storage.save(settings.storage_dir, data)
     document = Document(
-        owner_id=user.id, filename=filename, kind=kind, file_sha256=sha256, size_bytes=len(data)
+        owner_id=user.id, filename=filename, kind=kind, file_sha256=sha256, size_bytes=size
     )
     session.add(document)
     try:
@@ -95,7 +95,7 @@ def upload(
         request=request,
         actor_id=user.id,
         target=str(document.id),
-        detail={"filename": filename, "size_bytes": len(data)},
+        detail={"filename": filename, "size_bytes": size},
     )
     session.commit()
     session.refresh(document)

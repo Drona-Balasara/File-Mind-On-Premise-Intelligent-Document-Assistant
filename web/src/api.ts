@@ -164,27 +164,6 @@ export const saveBoard = (id: string, elements: readonly object[], base: string 
   json<Board>(`/api/documents/${id}/board`, { method: 'PUT', ...jsonBody({ elements, base }) })
 
 /** Upload with progress: fetch cannot report upload progress, XMLHttpRequest can. */
-/** Run at most `size` jobs at once; the others wait their turn, in order. */
-export function pool(size: number) {
-  let free = size
-  const waiting: (() => void)[] = []
-  return async <T>(job: () => Promise<T>): Promise<T> => {
-    if (free > 0) free--
-    else await new Promise<void>((resolve) => waiting.push(resolve))
-    try {
-      return await job()
-    } finally {
-      const next = waiting.shift()
-      if (next) next() // hand the slot straight on
-      else free++
-    }
-  }
-}
-
-// The server holds each upload in memory while it checks and stores it: a dropped folder of
-// large scans, sent all at once, could take gigabytes of its RAM.
-const uploadTurn = pool(3)
-
 export function uploadDocument(file: File, onProgress: (fraction: number) => void): Promise<Doc> {
   const attempt = () =>
     new Promise<XMLHttpRequest>((resolve, reject) => {
@@ -198,8 +177,8 @@ export function uploadDocument(file: File, onProgress: (fraction: number) => voi
       form.append('file', file)
       xhr.send(form)
     })
-  return uploadTurn(() => attempt()).then(async (xhr) => {
-    if (xhr.status === 401 && (await refresh())) xhr = await uploadTurn(() => attempt())
+  return attempt().then(async (xhr) => {
+    if (xhr.status === 401 && (await refresh())) xhr = await attempt()
     if (xhr.status === 401) onSignedOut()
     if (xhr.status >= 200 && xhr.status < 300) return JSON.parse(xhr.responseText)
     let message = `${xhr.status} ${xhr.statusText}`

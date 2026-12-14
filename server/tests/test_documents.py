@@ -1,3 +1,4 @@
+import io
 import threading
 import time
 from datetime import UTC, datetime, timedelta
@@ -96,7 +97,7 @@ def test_upload_queues_extract(client, db, ana):
 
 
 def storage_sha(data: bytes) -> str:
-    return storage.save(get_settings().storage_dir, data)
+    return storage.save(get_settings().storage_dir, io.BytesIO(data))
 
 
 def test_same_file_twice_is_one_document_per_user(client, make_user, login, ana):

@@ -1,3 +1,4 @@
+import io
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -165,7 +166,7 @@ def test_worker_body_size_is_limited(client, new_worker):
 def test_worker_reads_only_files_of_tasks_it_holds(client, db, new_worker):
     _, holder = new_worker("w1")
     _, other = new_worker("w2")
-    sha = storage.save(get_settings().storage_dir, b"%PDF-1.7 fake")
+    sha = storage.save(get_settings().storage_dir, io.BytesIO(b"%PDF-1.7 fake"))
     task = queue.enqueue(db, Capability.EXTRACT, {"file_sha256": sha, "filename": "a.pdf"})
     missing = queue.enqueue(db, Capability.EXTRACT, {"file_sha256": "../../etc/passwd"})
     db.commit()
@@ -180,8 +181,8 @@ def test_worker_reads_only_files_of_tasks_it_holds(client, db, new_worker):
 
 
 def test_storage_is_content_addressed(tmp_path):
-    sha = storage.save(tmp_path, b"hello")
-    assert storage.save(tmp_path, b"hello") == sha
+    sha = storage.save(tmp_path, io.BytesIO(b"hello"))
+    assert storage.save(tmp_path, io.BytesIO(b"hello")) == sha
     assert storage.path_for(tmp_path, sha).read_bytes() == b"hello"
     assert storage.path_for(tmp_path, "../x") is None
     assert storage.path_for(tmp_path, sha.upper()) is None

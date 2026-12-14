@@ -2,7 +2,7 @@
 
 On-premise, AI-powered document assistant. Employees upload documents and ask questions in natural language. A Main Server splits the work into tasks, and Worker PCs on the local network run OCR, embeddings and a local LLM. No document leaves the LAN.
 
-> Status: **v0.10.0 — summaries across workers.** Employees sign in to a hand-drawn web app: upload documents and watch them being read, ask questions and read cited answers as they stream in, summarize a document on several PCs at once, browse their history, and sketch on a whiteboard per document. Admins get their own area: a live map of the cluster, a dashboard, workers, a task board, users, the chat model and the audit log. Workers extract, OCR, embed, answer and summarize on the LAN, and new work goes to the strongest idle PC. Hardening (TLS, backups, end-to-end tests, setup guides) comes in v1.0. See [what works today](#what-works-today), the [roadmap](#roadmap) and the [CHANGELOG](CHANGELOG.md).
+> Status: **v1.0.0 — first stable release.** Employees sign in to a hand-drawn web app: upload documents and watch them being read, ask questions and read cited answers as they stream in, summarize a document on several PCs at once, browse their history, and sketch on a whiteboard per document. Admins get their own area: a live map of the cluster, a dashboard, workers, a task board, users, the chat model and the audit log. Workers extract, OCR, embed, answer and summarize on the LAN, and new work goes to the strongest idle PC. The server runs in Docker behind HTTPS, with backups, metrics, rate limits and setup guides. See [what works today](#what-works-today), the [roadmap](#roadmap) and the [CHANGELOG](CHANGELOG.md).
 
 ## Architecture
 
@@ -42,6 +42,10 @@ Drawn out, with how a document, a question and a summary flow: [docs/architectur
 | Models | An admin chooses the chat model the workers answer with, from the models the online workers have. Workers report their Ollama models, and a worker only gets tasks whose model it has. The embedding model stays `FILEMIND_EMBEDDING_MODEL` in the server's `.env`. | v0.9.0 |
 | Summaries | Summarize a document from the library. It is cut into parts of up to 12,000 characters that several PCs summarize at once, then combined into one sentence on what it is and at most 6 key points. One hand-drawn box per part fills in as the workers finish. | v0.10.0 |
 | Scheduling | A new task waits up to 3 s for an idle PC with clearly more room for it (free VRAM for model work, idle CPU cores otherwise), unless more tasks wait than there are such PCs. `scripts/demo_lease_recovery.py` kills a worker mid-task and shows another finishing it. | v0.10.0 |
+| Deploy | The server runs in Docker: Postgres, the API, and Caddy serving everything over HTTPS with its own certificate authority. Workers trust it from one file. Guides for the server, the workers and day-to-day operations. | v1.0.0 |
+| Backups | One command backs up the database, the uploaded files and the certificate authority, while the server runs; another restores them, and refuses a damaged backup. | v1.0.0 |
+| Operations | A request id in every response and log line, JSON logs, Prometheus metrics at `/metrics`, and per-user limits on questions, searches, uploads and summaries. | v1.0.0 |
+| Tests | An end-to-end browser test signs in, uploads, asks and summarizes against the real server and worker. CI runs it, builds both Docker images and tests backup and restore. | v1.0.0 |
 
 The API docs are at `http://127.0.0.1:8000/docs` while the server runs.
 
@@ -52,7 +56,9 @@ The API docs are at `http://127.0.0.1:8000/docs` while the server runs.
 | `server/` | Main Server: Python 3.12, FastAPI, managed with `uv` |
 | `worker/` | Worker node agent: Python 3.12, managed with `uv` |
 | `web/` | Employee and Admin UI: React, TypeScript, Vite |
-| `deploy/` | `compose.yaml` for the server stack (Postgres, API, Caddy with HTTPS) and the `Caddyfile` |
+| `deploy/` | `compose.yaml` for the server stack (Postgres, API, Caddy with HTTPS), the `Caddyfile` and `backup.sh` |
+| `docs/` | Setup guides and architecture diagrams |
+| `scripts/` | The end-to-end test, the backup test, the lease-recovery demo and an LLM benchmark |
 
 ## Install
 
@@ -117,7 +123,7 @@ npm run lint && npm test && npm run build
 | v0.8.0 | Hand-drawn design system and Employee UI | ✅ Done |
 | v0.9.0 | Admin UI: live cluster map, workers, tasks, users, audit | ✅ Done |
 | v0.10.0 | Distributed extras: map-reduce summaries, load-aware scheduling | ✅ Done |
-| v1.0.0 | Hardening: TLS, rate limits, metrics, backups, end-to-end tests, docs | ⏭️ Next |
+| v1.0.0 | Hardening: TLS, rate limits, metrics, backups, end-to-end tests, docs | ✅ Done |
 
 Each finished milestone has a git tag (`v0.X.0`) and a CHANGELOG entry.
 

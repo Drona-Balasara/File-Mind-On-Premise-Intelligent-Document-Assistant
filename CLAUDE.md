@@ -1,6 +1,6 @@
 # File Mind: project conventions
 
-On-premise AI document assistant. One Main Server (`server/`), N generic workers (`worker/`), and one React UI (`web/`) with `/app` (employee) and `/admin` areas. The architecture and milestones are in `README.md`. `docs/` (setup guides) arrives in v1.0.
+On-premise AI document assistant. One Main Server (`server/`), N generic workers (`worker/`), and one React UI (`web/`) with `/app` (employee) and `/admin` areas. The architecture and milestones are in `README.md`. `docs/` has the setup guides and architecture diagrams.
 
 ## Commands
 - Server: `cd server && uv run ruff check . && uv run ruff format --check . && uv run pytest -q`

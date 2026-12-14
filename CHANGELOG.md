@@ -5,6 +5,60 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-14
+
+The first stable release. The server runs as a Docker stack behind HTTPS and is set up from the guides in `docs/setup`.
+
+### Added
+- The whole server in Docker: `docker compose -f deploy/compose.yaml up -d --build` starts Postgres, the API and Caddy. Caddy serves the web app and the API over HTTPS, with a certificate from its own certificate authority, and HTTP redirects to HTTPS. The API image runs as a user without root, with read-only code, and migrates the database before it serves. Development still starts only the database.
+- `deploy/.env` carries any server setting to the API, such as a rate limit or the upload size.
+- Backups: `docker compose -f deploy/compose.yaml run --rm backup` writes the database, the uploaded files and Caddy's certificate authority to a folder in `deploy/backups`, which gets its final name only once complete. `run --rm backup restore <name>` puts all three back, in one database transaction, and refuses while the server is still connected.
+- Workers trust the server's certificate authority from a file: `FILEMIND_WORKER_CA_FILE`, such as Caddy's `root.crt`. Hostname checks stay on.
+- Every request has an id, the `X-Request-ID` it came with when that is a plain token of up to 64 characters, else a new one. The response carries it back, and every log line written during the request names it, including the traceback of an unhandled error. `FILEMIND_LOG_JSON=true` writes every log line as one JSON object; the Docker stack turns it on.
+- Per-user limits a minute on what costs a worker or disk: 10 questions, 60 searches, 60 uploads and 10 summaries (`FILEMIND_RATE_*_PER_MINUTE`, 0 turns one off). Over the limit the server answers 429 with `Retry-After` and a message the web app shows as is.
+- Prometheus metrics at `/metrics`, for a scraper that sends `FILEMIND_METRICS_TOKEN`: requests and their duration by route, tasks waiting, running and dead by type, the oldest waiting task, tasks finished, workers by status and documents by status. Off without the token.
+- `FILEMIND_LOGIN_FAILS_PER_IP` sets how many failed sign-ins one address may make in 15 minutes: 50 by default, 0 turns it off. The 10 per email address always apply.
+- Setup guides: `docs/setup/server.md` (Docker on Windows, macOS or Linux, trusting the certificate on each kind of device), `docs/setup/worker.md` (Ollama, Tesseract, the settings, starting with the PC) and `docs/setup/operations.md` (backups, restore, upgrades, logs, metrics, limits).
+- Two hand-drawn architecture diagrams in `docs/architecture`, with a text version: what runs where, and how a document, a question and a summary flow. `npm run diagrams` redraws them.
+- An end-to-end test in a real browser (`scripts/e2e.py`): the real server, worker and web app, with a stand-in for Ollama. It signs in, uploads, reloads, asks and gets a cited answer, then summarizes. CI runs it, builds both Docker images, and runs `scripts/test-backup.sh`.
+
+### Changed
+- Successful health checks, heartbeats, claims and progress posts log at DEBUG, so the requests that matter are not buried. Their errors still log at INFO.
+- When a source is too long for a worker's context, only that source is left out of the prompt. Shorter sources after it still get in.
+- Signing in or refreshing deletes the user's expired sign-in tokens, so the table no longer grows with every refresh. A stolen token replayed after it expired gets a plain 401 instead of ending the user's other sessions.
+
+### Security
+- The API takes the client address from `X-Forwarded-For` only as Caddy sets it, after replacing any a client sent, so sign-in throttling counts the real address.
+- Caddy sends `nosniff`, `X-Frame-Options DENY` and `Referrer-Policy same-origin`, and hides its `Server` header. The page itself is never cached.
+- `/metrics` compares its token in constant time, and paths that match no route share one label, so a scanner cannot add series.
+- Backups are readable by root only. The API refuses to start without a JWT secret of 32 characters or more.
+- No document text, password or token reaches any container's log.
+
+### Performance
+- Uploads are read from the temporary file the server spools them to, never whole into memory, so several large uploads at once no longer take gigabytes of RAM.
+- Backups compress with `gzip -1`: most stored files are PDFs, Word files and scans, compressed already.
+- The server image keeps its dependencies in their own layer, and the web image ignores test output, so a code change rebuilds less.
+
+### Reliability
+- A backup taken while documents are uploaded or deleted finishes: tar's warning that a file changed counts as done, and a real error, such as a full disk, still fails it.
+- Restore reads both archives to the end before it changes anything, so a copy cut short is refused and the current files stay.
+- An unhandled error is answered with a 500 that keeps its request id.
+
+### Verified
+- On Docker Desktop, in its own compose project: all 11 migrations ran on an empty database; a worker signed in over HTTPS with Caddy's `root.crt`; a document was ready after 1 s; an answer's first event arrived at 1.2 s, so Caddy does not buffer the stream.
+- A backup restored into a stack with new volumes kept the document, its chunks and embedding, the history and the file, and the root certificate was the same byte for byte, so no browser or worker had to trust it again.
+- `scripts/test-backup.sh`: three backups during constant uploads all complete; files are root-only; a damaged backup is refused with the files untouched; a restore brings back a dropped table and removes a file added since.
+- The end-to-end browser test passes locally with Edge in 24 s, and in CI with Chromium.
+
+### Known limitations
+- Rate-limit counts live in the one API process. Behind several processes each would allow the full rate.
+- Docker Desktop on Windows and macOS shows the API one address for every client, so the per-address sign-in limit counts the whole office together. The guide says to raise it or set it to 0 there.
+- Each worker needs Caddy's `root.crt` copied over, even on a PC that already trusts it: the worker checks certificates against its own list, not the PC's.
+- A rate-limited upload is received whole before its 429.
+- Deleting a document while someone else uploads the same file can lose that file, and a failed delete leaves an unused file. Nothing sweeps them yet.
+- The audit log's append-only trigger does not stop `TRUNCATE`.
+- Still open from 0.10.0: with thinking on, a question can use all its tokens thinking; search chunks are sized in words.
+
 ## [0.10.0] - 2026-12-13
 
 ### Added
